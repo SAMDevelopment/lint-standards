@@ -1,8 +1,10 @@
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { ESLint, RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { stepdown } from "../src/eslint/rules/stepdown.mjs";
+import { createConfig } from "../src/eslint/index.mjs";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -390,46 +392,97 @@ tester.run("stepdown: parameters are not exports", stepdown, {
   ],
 });
 
-it("file-name subject fixes produce a valid layout", async () => {
-  const eslint = new ESLint({
-    cwd: process.cwd(),
-    overrideConfigFile: true,
-    overrideConfig: [
-      {
-        files: ["**/*.{ts,tsx}"],
-        languageOptions: { parser: tseslint.parser },
-        plugins: { "lint-standards": { rules: { stepdown } } },
-        rules: { "lint-standards/stepdown": "error" },
-      },
-    ],
-  });
-
-  for (const [filename, code] of fixedLayouts) {
-    const [result] = await eslint.lintText(code, { filePath: filename });
-    assert.deepEqual(result.messages, [], filename);
-  }
-});
-
-const fixedLayouts = [
-  ["src/order.ts", lines("function order() {}", "", "function helper() {}", "", "export { helper };", "export { order };")],
+for (const [name, code] of [
   [
-    "src/order.ts",
+    "inline callback",
     lines(
-      "function order() {", "  return helper();", "}", "",
-      "function helper() {", "  return 1;", "}", "",
+      "function helper() {", "  return LIMIT;", "}", "",
+      "const LIMIT = 3;", "",
+      "const order = [1, 2].map((value) => value * LIMIT);", "",
       "export { helper, order };",
     ),
   ],
   [
-    "src/my-thing.ts",
+    "object method",
     lines(
-      "function MyThing() {", "  return helper();", "}", "",
-      "function helper() {}", "",
-      "export { helper, MyThing };",
+      "function helper() {", "  return LIMIT;", "}", "",
+      "const LIMIT = 3;", "",
+      "const api = { run() { return LIMIT; } };", "",
+      "const order = api.run();", "",
+      "export { helper, order };",
     ),
   ],
   [
-    "src/Options.ts",
-    lines("type Options = { label: string };", "", "function helper() {", "  return 1;", "}", "", "export type { Options };"),
+    "wrapped function",
+    lines(
+      "function helper() {", "  return LIMIT;", "}", "",
+      "const LIMIT = 3;", "",
+      "const wrap = (callback) => callback;", "",
+      "const compute = wrap(() => LIMIT);", "",
+      "const order = compute();", "",
+      "export { helper, order };",
+    ),
   ],
-];
+]) {
+  test(`stepdown fixes keep the module loadable: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/order.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
+}
+
+for (const [name, filePath, code] of [
+  [
+    "exported as default",
+    "src/Order.ts",
+    lines(
+      "function helper() {", "  return 1;", "}", "",
+      "function Order() {", "  return helper();", "}", "",
+      "export { helper, Order as default };",
+    ),
+  ],
+  [
+    "type declared before the value of the same name",
+    "src/order.ts",
+    lines(
+      "function helper() {", "  return 1;", "}", "",
+      "type Order = ReturnType<typeof helper>;", "",
+      "const Order = { parse: () => helper() };", "",
+      "export { helper, Order };",
+    ),
+  ],
+  [
+    "inline type re-export is not a value",
+    "src/options.ts",
+    lines(
+      "type Helper = { label: string };", "",
+      "type Options = { helper: Helper };", "",
+      "export type { Helper, Options };",
+      "export { type Remote } from './remote';",
+    ),
+  ],
+]) {
+  test(`file-named export is the subject: ${name}`, async () => {
+    assert.ok(ids(await lint(filePath, code)).includes("lint-standards/stepdown"), name);
+  });
+}
+
+async function lint(filePath, code, { fix = false } = {}) {
+  const eslint = new ESLint({
+    cwd: process.cwd(),
+    overrideConfigFile: true,
+    overrideConfig: createConfig(),
+    fix,
+  });
+  const [result] = await eslint.lintText(code, { filePath });
+  return result;
+}
+
+function ids(result) {
+  return result.messages.map((message) => message.ruleId ?? "PARSE");
+}
+
+function loads(code) {
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
+  return run.status === 0 ? "ok" : /\w*Error: .*/.exec(run.stderr)?.[0];
+}

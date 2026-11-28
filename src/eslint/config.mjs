@@ -22,7 +22,7 @@ function createConfig(options = {}) {
     testingLibraryImportsOnlyInWrapper(testUtilityFiles),
     strictEquality(),
     namingRules(),
-    testDateRestrictions(testFiles),
+    ...testDateRestrictions(testFiles, configFiles),
     testingLibraryRules(testFiles, testUtilityModule),
     ownRules(stepdown),
     ...configFileComments(),
@@ -116,7 +116,7 @@ function namingRules() {
   return {
     name: "lint-standards/naming",
     files: SOURCE_FILES,
-    plugins: { unicorn: unicornPlugin },
+    plugins: { unicorn: { rules: { "prevent-abbreviations": abbreviationsWithoutParameterProperties } } },
     rules: {
       "unicorn/prevent-abbreviations": [
         "error",
@@ -132,14 +132,40 @@ function namingRules() {
   };
 }
 
-function testDateRestrictions(testFiles) {
-  return {
-    name: "lint-standards/test-dates",
-    files: testFiles,
-    rules: {
-      "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS, ...DATE_RESTRICTIONS],
+const abbreviationsWithoutParameterProperties = {
+  ...unicornPlugin.rules["prevent-abbreviations"],
+  create(context) {
+    const guarded = Object.create(context, {
+      report: {
+        value: (descriptor) => {
+          if (descriptor.node?.parent?.type !== "TSParameterProperty") context.report(descriptor);
+        },
+        configurable: true,
+        writable: true,
+      },
+    });
+    return unicornPlugin.rules["prevent-abbreviations"].create(guarded);
+  },
+};
+
+function testDateRestrictions(testFiles, configFiles) {
+  return [
+    {
+      name: "lint-standards/test-dates",
+      files: testFiles,
+      rules: {
+        "no-restricted-properties": ["error", ...DATE_RESTRICTIONS],
+      },
     },
-  };
+    {
+      name: "lint-standards/test-environment",
+      files: testFiles,
+      ignores: configFiles,
+      rules: {
+        "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS, ...DATE_RESTRICTIONS],
+      },
+    },
+  ];
 }
 
 const DATE_RESTRICTIONS = ["toLocaleDateString", "toLocaleTimeString", "toLocaleString"].map((property) => ({
@@ -179,14 +205,14 @@ function configFileComments() {
       files: YAML_FILES,
       languageOptions: { parser: yamlParser },
       plugins: { "lint-standards": plugin },
-      rules: { "lint-standards/no-comments": "error" },
+      rules: { ...tseslint.configs.disableTypeChecked.rules, "lint-standards/no-comments": "error" },
     },
     {
       name: "lint-standards/no-comments-toml",
       files: TOML_FILES,
       languageOptions: { parser: tomlParser },
       plugins: { "lint-standards": plugin },
-      rules: { "lint-standards/no-comments": "error" },
+      rules: { ...tseslint.configs.disableTypeChecked.rules, "lint-standards/no-comments": "error" },
     },
   ];
 }

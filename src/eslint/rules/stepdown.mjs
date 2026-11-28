@@ -78,7 +78,12 @@ function buildModel(sourceCode, program, isTestFile, options, filename) {
         const position = reference.identifier.range[0];
         const user = items.find((item) => position >= item.start && position < item.end);
         if (!user || user === target) continue;
-        usesByUser.get(user).push({ target, position, eager: isEagerReference(reference, isTestFile) });
+        usesByUser.get(user).push({
+          target,
+          position,
+          eager: isEagerReference(reference, isTestFile),
+          uncertain: isUncertainLoadTimeReference(reference, isTestFile),
+        });
       }
     }
   }
@@ -249,6 +254,20 @@ function rootCalleeName(node) {
   return undefined;
 }
 
+function isUncertainLoadTimeReference(reference, isTestFile) {
+  if (isTestFile || reference.isTypeReference) return false;
+  let node = reference.identifier;
+  let insideExpressionFunction = false;
+  while (node.parent && node.parent.type !== "Program") {
+    const parent = node.parent;
+    if (parent.type === "TSTypeQuery") return false;
+    if (parent.type === "FunctionDeclaration" || parent.type === "TSDeclareFunction") return false;
+    if (parent.type === "FunctionExpression" || parent.type === "ArrowFunctionExpression") insideExpressionFunction = true;
+    node = parent;
+  }
+  return insideExpressionFunction;
+}
+
 function findSubject(model) {
   if (model.isTestFile) {
     return model.items.find(
@@ -299,49 +318,58 @@ function normalizeName(name) {
 
 function exportEntries(model) {
   const entries = [];
-  let valueExports = false;
+  let hasValueExport = false;
 
   for (const item of model.items) {
     const statement = item.node;
-    if (statement.type === "ExportDefaultDeclaration") {
-      valueExports = true;
-      const name = statement.declaration.type === "Identifier" ? statement.declaration.name : statement.declaration.id?.name;
-      if (name) entries.push({ item: itemForName(model, name) ?? item, name, isType: false });
+    if (statement.type === "TSExportAssignment") {
+      hasValueExport = true;
       continue;
     }
     if (statement.type === "ExportAllDeclaration") {
-      if (statement.exportKind !== "type") valueExports = true;
+      hasValueExport ||= statement.exportKind !== "type";
       continue;
     }
-    if (statement.type === "ExportNamedDeclaration") {
-      if (statement.source) {
-        if (statement.exportKind !== "type") valueExports = true;
-        continue;
-      }
-      if (statement.declaration) {
-        entries.push(...namedEntries(item, item.names));
-        if (item.kind !== "type") valueExports = true;
-        continue;
-      }
-      for (const specifier of statement.specifiers) {
-        const target = itemForName(model, specifier.local.name);
-        const isType =
-          statement.exportKind === "type" || specifier.exportKind === "type" || target?.kind === "type";
-        if (!isType) valueExports = true;
-        if (target) {
-          entries.push({ item: target, name: specifier.exported.name ?? specifier.exported.value, isType });
-        }
-      }
+    if (statement.type === "ExportNamedDeclaration" && statement.source) {
+      hasValueExport ||= statementExportsValue(statement);
       continue;
     }
-    if (statement.type === "TSExportAssignment") valueExports = true;
+    entries.push(...entriesForItem(model, item));
   }
 
-  return { entries, valueExports };
+  return { entries, valueExports: hasValueExport || entries.some((entry) => !entry.isType) };
+}
+
+function statementExportsValue(statement) {
+  if (statement.exportKind === "type") return false;
+  if (statement.specifiers.length === 0) return true;
+  return statement.specifiers.some((specifier) => specifier.exportKind !== "type");
+}
+
+function entriesForItem(model, item) {
+  const statement = item.node;
+  if (statement.type === "ExportDefaultDeclaration") {
+    const name =
+      statement.declaration.type === "Identifier" ? statement.declaration.name : statement.declaration.id?.name;
+    return name ? [{ item: itemForName(model, name) ?? item, name, isType: false }] : [];
+  }
+  if (statement.type !== "ExportNamedDeclaration" || statement.source) return [];
+  if (statement.declaration) return namedEntries(item, item.names);
+  return statement.specifiers.flatMap((specifier) => {
+    const target = itemForName(model, specifier.local.name);
+    if (!target) return [];
+    const isType = statement.exportKind === "type" || specifier.exportKind === "type" || target.kind === "type";
+    const name =
+      specifier.exported.name === "default"
+        ? specifier.local.name
+        : (specifier.exported.name ?? specifier.exported.value);
+    return [{ item: target, name, isType }];
+  });
 }
 
 function itemForName(model, name) {
-  return model.items.find((item) => item.names.includes(name));
+  const matches = model.items.filter((item) => item.names.includes(name));
+  return matches.find((item) => item.kind !== "type") ?? matches[0];
 }
 
 function namedEntries(item, names) {
@@ -500,7 +528,19 @@ function isSafeOrder(model, order) {
   if (order.length !== model.items.length || new Set(order).size !== order.length) return false;
   const first = model.items[0];
   if (first.kind === "directive" && order[0] !== first) return false;
-  return respectsEagerDependencies(model, order);
+  return respectsEagerDependencies(model, order) && respectsLoadTimeOrder(model, order);
+}
+
+function respectsLoadTimeOrder(model, order) {
+  const positions = new Map(order.map((item, index) => [item, index]));
+  return model.items.every((item) =>
+    model.usesByUser.get(item).every((use) => {
+      if (!use.uncertain || !isTemporalDeadZoneSensitive(use.target)) return true;
+      const targetPosition = positions.get(use.target);
+      const userPosition = positions.get(item);
+      return targetPosition === undefined || userPosition === undefined || targetPosition < userPosition;
+    }),
+  );
 }
 
 function findViolations(model, plan, options) {

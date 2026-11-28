@@ -43,6 +43,8 @@ The package has no per-file exemption lists; `configFiles` and `testUtilsFiles` 
 
 The plugin is also the default export for use without the factory (`plugins: { "lint-standards": plugin }`).
 
+Place `createConfig()` after the TypeScript configs it extends. With unscoped typed linting, for example `[...tseslint.configs.recommendedTypeChecked, { languageOptions: { parserOptions: { projectService: true } } }, ...createConfig()]`, the YAML and TOML blocks switch the type-checked rules off so `eslint .` does not crash on those files. Do not put `tseslint.configs.recommended` after `createConfig()`: it parses YAML and TOML as TypeScript.
+
 ### Rules
 
 | Rule | Source | What it enforces |
@@ -54,7 +56,7 @@ The plugin is also the default export for use without the factory (`plugins: { "
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
 | `unicorn/prevent-abbreviations` | eslint-plugin-unicorn | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. Object property names and file names are not checked. |
-| `id-length` (`min: 2`) | ESLint | Identifiers have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. |
+| `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
 | `lint-standards/stepdown` | this package | Stepdown order, below. Auto-fixable. |
@@ -72,13 +74,13 @@ The plugin is also the default export for use without the factory (`plugins: { "
 
 Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
 
-The fix rewrites the whole file layout in one pass and is skipped if it could not keep load-time dependencies valid. It reports without fixing in that case. Run it with a formatter afterwards.
+The fix rewrites the whole file layout in one pass and is skipped if it could not keep load-time dependencies valid, including when a callback, object method or wrapped function could run while the module loads. It reports without fixing in that case. Run it with a formatter afterwards.
 
 #### `lint-standards/no-comments`
 
 Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group mentioning copyright, license or SPDX). There is no JSDoc exemption. Text after a directive (`-- reason`) is not policed.
 
-YAML and TOML files are checked too. They also allow comments that tools read: editor schema lines (`# yaml-language-server: $schema=...`, `#:schema ...`, `# $schema=...`, editor modelines) and a version label beside a pinned GitHub Action (`- uses: actions/checkout@<sha> # v4.2.2`). Every other comment in a YAML or TOML file is reported. `.env` files and SQL are not checked.
+YAML and TOML files are checked too. They also allow comments that tools read, in their real directive form. Editor schema lines: `# yaml-language-server: $schema=<url>`, `#:schema <url>`, `# $schema=<url>`, `# toml-schema <url>`. Editor modelines: `# vim: set ...`, `# vim: ft=...`, `# -*- mode: ... -*-`. Tool directives: `# prettier-ignore`, `# yamllint disable ...` / `enable ...`, `# zizmor: ignore[...]`, `# renovate: datasource=...`, `# x-release-please-version`, `# code: language=...`, `#:tombi ...`, `# checkov:skip=...`, `# gitleaks:allow`, `# noqa`, `# cspell:...`, `# trivy:ignore:...`. A version label is allowed only beside a pinned GitHub Action, where the action ref is a commit SHA or a `sha256:` digest (`- uses: actions/checkout@<sha> # v4.2.2`, also `# release/v1` and `# tag=v4.2.2`). Every other comment in a YAML or TOML file is reported, and a license header there must start with a recognised header line. `.env` files and SQL are not checked.
 
 #### Test dates
 

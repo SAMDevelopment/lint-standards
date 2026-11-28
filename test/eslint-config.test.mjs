@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESLint } from "eslint";
+import tseslint from "typescript-eslint";
 import { createConfig } from "../src/eslint/index.mjs";
 
 test("type assertions are banned in production but allowed in tests", async () => {
@@ -25,6 +26,17 @@ test("Deno.env is read only in the configured config files", async () => {
   const code = "export const first = Deno.env.get('A');\nexport const second = Deno.env.toObject();\n";
   assert.deepEqual(await rules("src/a.ts", code), ["no-restricted-properties", "no-restricted-properties"]);
   assert.deepEqual(await rules("src/config/server.ts", code), []);
+  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n"), ["no-restricted-properties"]);
+  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n", {}), ["no-restricted-properties"]);
+});
+
+test("a config file that is also a test file may read Deno.env", async () => {
+  const configFiles = { configFiles: ["test/env.test.ts"] };
+  assert.deepEqual(await rules("test/env.test.ts", "const value = Deno.env.get('A');\n", configFiles), []);
+  assert.deepEqual(
+    await rules("test/env.test.ts", "const value = new Date().toLocaleDateString();\n", configFiles),
+    ["no-restricted-properties"],
+  );
 });
 
 test("testing library is imported only through the wrapper", async () => {
@@ -51,15 +63,21 @@ test("equality uses strict comparison except for null checks", async () => {
   assert.deepEqual(await rules("src/a.ts", strict), []);
 });
 
-test("names are written out in full and are long enough", async () => {
+test("abbreviations are written out in full", async () => {
   assert.deepEqual(await rules("src/a.ts", "const deps = [];\n"), ["unicorn/prevent-abbreviations"]);
-  assert.deepEqual(await rules("src/a.ts", "const a = 1;\n"), ["id-length"]);
-  assert.deepEqual(await rules("src/a.ts", "const value = 1;\n"), []);
-  for (const name of ["ctx", "i", "props", "ref", "i", "_", "x", "y", "T"]) {
+  for (const name of ["ctx", "i", "props", "ref"]) {
     assert.deepEqual(await rules("src/a.ts", `const ${name} = 1;\n`), [], name);
   }
   assert.deepEqual(await rules("src/a.ts", "const value = { a: 1, deps: 2 };\nconst key = value.a;\n"), []);
   assert.deepEqual(await rules("src/deps.ts", "const value = 1;\n"), []);
+});
+
+test("identifiers have at least two characters", async () => {
+  assert.deepEqual(await rules("src/a.ts", "const a = 1;\n"), ["id-length"]);
+  assert.deepEqual(await rules("src/a.ts", "const value = 1;\n"), []);
+  for (const name of ["i", "_", "x", "y", "T"]) {
+    assert.deepEqual(await rules("src/a.ts", `const ${name} = 1;\n`), [], name);
+  }
 });
 
 test("test files compute no date text", async () => {
@@ -76,9 +94,26 @@ test("test files compute no date text", async () => {
     "no-restricted-properties",
     "no-restricted-properties",
   ]);
-  const deno = "export const value = Deno.env.get('A');\n";
-  assert.deepEqual(await rules("src/a.test.ts", deno), ["no-restricted-properties"]);
-  assert.deepEqual(await rules("src/a.test.ts", deno, {}), ["no-restricted-properties"]);
+});
+
+test("typed linting does not crash on YAML and TOML files", async () => {
+  const before = [
+    ...tseslint.configs.recommendedTypeChecked,
+    { languageOptions: { parserOptions: { projectService: true } } },
+  ];
+  for (const [filePath, code] of [
+    ["mise.toml", "[tools]\nnode = '22'\n"],
+    ["ci.yml", "name: CI\n"],
+  ]) {
+    assert.deepEqual(await rules(filePath, code, options, before), [], filePath);
+  }
+});
+
+test("the abbreviation fix keeps a parameter property and its uses in step", async () => {
+  const code =
+    "class Store {\n  constructor(private db: Database) {}\n\n  load() {\n    return this.db;\n  }\n}\n\nexport { Store };\n";
+  const { output = code } = await lint("src/store.ts", code, { fix: true });
+  assert.equal(/private (\w+)/.exec(output)[1], /this\.(\w+)/.exec(output)[1]);
 });
 
 test("the export named after the file is the main subject", async () => {
@@ -103,14 +138,9 @@ test("comments are banned in YAML and TOML files except for tool directives", as
   );
 });
 
-async function rules(filePath, code, configOptions = options) {
-  const eslint = new ESLint({
-    cwd: process.cwd(),
-    overrideConfigFile: true,
-    overrideConfig: createConfig(configOptions),
-  });
-  const [result] = await eslint.lintText(code, { filePath });
-  return result.messages.map((message) => message.ruleId).filter((ruleId) => !ruleId.startsWith("lint-standards/"));
+async function rules(filePath, code, configOptions = options, before = []) {
+  const { messages } = await lint(filePath, code, { configOptions, before });
+  return messages.map((message) => message.ruleId).filter((ruleId) => !ruleId.startsWith("lint-standards/"));
 }
 
 const options = {
@@ -119,12 +149,18 @@ const options = {
   testUtilsModule: "test/test-utils",
 };
 
-async function allRules(filePath, code, configOptions = options) {
+async function lint(filePath, code, { configOptions = options, before = [], fix = false } = {}) {
   const eslint = new ESLint({
     cwd: process.cwd(),
     overrideConfigFile: true,
-    overrideConfig: createConfig(configOptions),
+    overrideConfig: [...before, ...createConfig(configOptions)],
+    fix,
   });
   const [result] = await eslint.lintText(code, { filePath });
-  return result.messages.map((message) => message.ruleId);
+  return result;
+}
+
+async function allRules(filePath, code, configOptions = options) {
+  const { messages } = await lint(filePath, code, { configOptions });
+  return messages.map((message) => message.ruleId);
 }

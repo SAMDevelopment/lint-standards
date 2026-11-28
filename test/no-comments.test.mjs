@@ -70,6 +70,106 @@ tester.run("no-comments: YAML", noComments, {
       languageOptions: { parser: yamlParser },
       code: "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2\n",
     },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# prettier-ignore\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# yamllint disable rule:line-length\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "name: CI # zizmor: ignore[artipacked]\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# renovate: datasource=node-version depName=node\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# $schema: https://example.com/schema.json\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "version: 1.0.0 # x-release-please-version\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# code: language=ansible\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# checkov:skip=CKV_YAML_1\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# gitleaks:allow\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# noqa\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# cspell:ignore foobar\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# trivy:ignore:AVD-AWS-0001\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "#:schema https://json.schemastore.org/github-workflow.json\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# vim: set ts=2\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# -*- mode: yaml -*-\nname: CI\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: `steps:\n  - "uses": actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n`,
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses : actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses: pypa/gh-action-pypi-publish@11bd71901bbe5b1630ceea73d27597364c9af683 # release/v1\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # tag=v4.2.2\n",
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2+build.1\n",
+    },
   ],
   invalid: [
     {
@@ -90,6 +190,60 @@ tester.run("no-comments: YAML", noComments, {
       code: "# yaml-language-server without a directive\nname: CI\n",
       errors: [noComment],
     },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# vim: I prefer this value because it is fast\nname: CI\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# yaml-language-server: we should fix this\nname: CI\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# $schema = old value, remove later\nname: CI\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# -*- section heading -*-\nname: CI\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "# The license server port\nport: 1\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses: actions/checkout@main # v4\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - uses: actions/checkout@v4 # v4.2.2\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: "steps:\n  - reuses: name@host # 1\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yml",
+      languageOptions: { parser: yamlParser },
+      code: 'steps:\n  - name: "uses: a@b" # 1\n',
+      errors: [noComment],
+    },
   ],
 });
 
@@ -99,6 +253,16 @@ tester.run("no-comments: TOML", noComments, {
       filename: "pyproject.toml",
       languageOptions: { parser: tomlParser },
       code: "#:schema https://json.schemastore.org/pyproject.json\n[project]\nname = 'x'\n",
+    },
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "#:tombi schema.strict = false\nname = 'x'\n",
+    },
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "# vim: ft=toml\nname = 'x'\n",
     },
   ],
   invalid: [
@@ -112,6 +276,18 @@ tester.run("no-comments: TOML", noComments, {
       filename: "pyproject.toml",
       languageOptions: { parser: tomlParser },
       code: "[project]\nname = 'x' # v1.2.3\n",
+      errors: [noComment],
+    },
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "# :schema is nice\nname = 'x'\n",
+      errors: [noComment],
+    },
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "# toml-schema hello there\nname = 'x'\n",
       errors: [noComment],
     },
   ],

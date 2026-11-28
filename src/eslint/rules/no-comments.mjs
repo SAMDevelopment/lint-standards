@@ -16,8 +16,8 @@ const noComments = {
       "Program:exit"() {
         const sourceCode = context.sourceCode;
         const comments = sourceCode.getAllComments().filter((comment) => comment.type !== "Shebang");
-        const header = licenseHeader(sourceCode, comments);
         const structured = structuredLanguage(context.filename);
+        const header = licenseHeader(sourceCode, comments, structured);
 
         for (const comment of comments) {
           if (header.has(comment)) continue;
@@ -30,7 +30,13 @@ const noComments = {
   },
 };
 
-function licenseHeader(sourceCode, comments) {
+function structuredLanguage(filename) {
+  if (/\.ya?ml$/i.test(filename)) return "yaml";
+  if (/\.toml$/i.test(filename)) return "toml";
+  return undefined;
+}
+
+function licenseHeader(sourceCode, comments, language) {
   const firstToken = sourceCode.getFirstToken(sourceCode.ast, { includeComments: false });
   const limit = firstToken ? firstToken.range[0] : Number.POSITIVE_INFINITY;
   const group = [];
@@ -44,7 +50,8 @@ function licenseHeader(sourceCode, comments) {
   }
 
   const text = group.map((comment) => comment.value).join("\n");
-  return new Set(LICENSE_HEADER.test(text) ? group : []);
+  const pattern = language ? STRUCTURED_LICENSE_HEADER : LICENSE_HEADER;
+  return new Set(pattern.test(text) ? group : []);
 }
 
 function adjacent(sourceCode, previous, comment) {
@@ -57,13 +64,10 @@ function startsFile(sourceCode, comment) {
   return before.replace(/^#!.*\n/, "").trim() === "";
 }
 
-const LICENSE_HEADER = /copyright|licen[sc]e|SPDX-License-Identifier/i;
+const STRUCTURED_LICENSE_HEADER =
+  /^(?:\s|\*)*(?:copyright\b|licensed under\b|spdx-license-identifier\b|mit license\b|apache license\b|gnu (?:general public|lesser general public) license\b)/i;
 
-function structuredLanguage(filename) {
-  if (/\.ya?ml$/i.test(filename)) return "yaml";
-  if (/\.toml$/i.test(filename)) return "toml";
-  return undefined;
-}
+const LICENSE_HEADER = /copyright|licen[sc]e|SPDX-License-Identifier/i;
 
 const TOOLING_DIRECTIVE =
   /^\s*(eslint-disable(-next-line|-line)?|eslint-enable|@ts-expect-error|@ts-ignore)(\s|$)/;
@@ -71,11 +75,23 @@ const TOOLING_DIRECTIVE =
 const ENVIRONMENT_PRAGMA = /^\s*\*?\s*@(vitest|jest)-environment(\s|$)/;
 
 function structuredAllowed(sourceCode, comment, language) {
-  if (EDITOR_SCHEMA.test(comment.value)) return true;
+  if (TOOL_COMMENT.test(comment.value)) return true;
+  if (SCHEMA_DIRECTIVE.test(comment.value)) return true;
+  if (ANCHORED_DIRECTIVE.test(comment.value)) return true;
+  if (VIM_MODELINE.test(comment.value) || EMACS_MODELINE.test(comment.value)) return true;
   return language === "yaml" && pinnedActionVersion(sourceCode, comment);
 }
 
-const EDITOR_SCHEMA = /^\s*(yaml-language-server\s*:|:schema\s|toml-schema\s|\$schema\s*=|vim?:|-\*-)/i;
+const TOOL_COMMENT =
+  /^\s*(?:prettier-ignore(?:-start|-end)?|yamllint\s+(?:disable|enable)\b.*|zizmor:\s*ignore(?:\[[^\]]*\])?.*|renovate:\s*datasource=\S+.*|x-release-please-version|code:\s*language=\S+.*|checkov:skip=\S+.*|gitleaks:allow|noqa\b.*|cspell:.*|trivy:ignore:.*)$/i;
+
+const SCHEMA_DIRECTIVE = /^\s*(?:yaml-language-server:\s*\$schema=https?:\/\/\S+|\$schema[:=]\s*https?:\/\/\S+|toml-schema\s+https?:\/\/\S+)\s*$/i;
+
+const ANCHORED_DIRECTIVE = /^(?::schema\s+https?:\/\/\S+|:tombi\s+\S)/i;
+
+const VIM_MODELINE = /^\s*vim?:\s*(?:set\s+\S|(?:ft|filetype|syntax)=)/i;
+
+const EMACS_MODELINE = /^\s*-\*-\s*(?:[\w-]+\s*:\s*[^;]+(?:;\s*[^;]+)*|[\w-]+)\s*-\*-/;
 
 function pinnedActionVersion(sourceCode, comment) {
   if (!VERSION_LABEL.test(comment.value)) return false;
@@ -83,8 +99,11 @@ function pinnedActionVersion(sourceCode, comment) {
   return PINNED_ACTION.test(line.slice(0, comment.loc.start.column));
 }
 
-const VERSION_LABEL = /^\s*v?\d+(\.\d+)*(-[0-9A-Za-z.-]+)?\s*$/;
+const VERSION_NUMBER = /v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?/;
 
-const PINNED_ACTION = /uses:\s*[^\s#]+@[^\s#]+\s*$/;
+const VERSION_LABEL = new RegExp(`^\\s*(?:${VERSION_NUMBER.source}|(?:release|tag)[=/]${VERSION_NUMBER.source})\\s*$`);
+
+const PINNED_ACTION =
+  /(?:^|[\s-])(?:"uses"|uses)\s*:\s*[^\s#]+@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})\s*$/i;
 
 export { noComments };
