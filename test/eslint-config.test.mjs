@@ -4,13 +4,13 @@ import { ESLint } from "eslint";
 import { createConfig } from "../src/eslint/index.mjs";
 
 test("type assertions are banned in production but allowed in tests", async () => {
-  const production = "const a = value as string;\nconst b = value!;\nconst c = [1] as const;\n";
+  const production = "const first = value as string;\nconst second = value!;\nconst third = [1] as const;\n";
   assert.deepEqual(await rules("src/a.ts", production), [
     "@typescript-eslint/consistent-type-assertions",
     "@typescript-eslint/no-non-null-assertion",
   ]);
   assert.deepEqual(await rules("src/a.test.ts", production), []);
-  assert.deepEqual(await rules("src/a.ts", "const c = [1] as const;\n"), []);
+  assert.deepEqual(await rules("src/a.ts", "const third = [1] as const;\n"), []);
 });
 
 test("environment is read only in the configured config files", async () => {
@@ -22,7 +22,7 @@ test("environment is read only in the configured config files", async () => {
 });
 
 test("Deno.env is read only in the configured config files", async () => {
-  const code = "export const a = Deno.env.get('A');\nexport const b = Deno.env.toObject();\n";
+  const code = "export const first = Deno.env.get('A');\nexport const second = Deno.env.toObject();\n";
   assert.deepEqual(await rules("src/a.ts", code), ["no-restricted-properties", "no-restricted-properties"]);
   assert.deepEqual(await rules("src/config/server.ts", code), []);
 });
@@ -41,18 +41,74 @@ test("user-event interactions are awaited and preferred over fireEvent", async (
 });
 
 test("equality uses strict comparison except for null checks", async () => {
-  const loose = "const a = x == y;\nconst b = x != y;\n";
+  const loose = "const first = left == right;\nconst second = left != right;\n";
   assert.deepEqual(await rules("src/a.ts", loose), ["eqeqeq", "eqeqeq"]);
   assert.deepEqual(await rules("src/a.test.ts", loose), ["eqeqeq", "eqeqeq"]);
   assert.deepEqual(await rules("src/a.js", loose), ["eqeqeq", "eqeqeq"]);
-  const looseUndefined = "const a = x == undefined;\n";
+  const looseUndefined = "const first = left == undefined;\n";
   assert.deepEqual(await rules("src/a.ts", looseUndefined), ["eqeqeq"]);
-  const strict = "const a = x == null;\nconst b = x != null;\nconst c = x === y;\nconst d = x !== y;\n";
+  const strict = "const first = left == null;\nconst second = left != null;\nconst third = left === right;\nconst fourth = left !== right;\n";
   assert.deepEqual(await rules("src/a.ts", strict), []);
 });
 
-async function rules(filePath, code) {
-  const eslint = new ESLint({ cwd: process.cwd(), overrideConfigFile: true, overrideConfig: createConfig(options) });
+test("names are written out in full and are long enough", async () => {
+  assert.deepEqual(await rules("src/a.ts", "const deps = [];\n"), ["unicorn/prevent-abbreviations"]);
+  assert.deepEqual(await rules("src/a.ts", "const a = 1;\n"), ["id-length"]);
+  assert.deepEqual(await rules("src/a.ts", "const value = 1;\n"), []);
+  for (const name of ["ctx", "i", "props", "ref", "i", "_", "x", "y", "T"]) {
+    assert.deepEqual(await rules("src/a.ts", `const ${name} = 1;\n`), [], name);
+  }
+  assert.deepEqual(await rules("src/a.ts", "const value = { a: 1, deps: 2 };\nconst key = value.a;\n"), []);
+  assert.deepEqual(await rules("src/deps.ts", "const value = 1;\n"), []);
+});
+
+test("test files compute no date text", async () => {
+  const code =
+    "const first = new Date().toLocaleDateString();\nconst second = new Date().toLocaleTimeString();\nconst third = new Date().toLocaleString();\n";
+  assert.deepEqual(await rules("src/a.test.ts", code), [
+    "no-restricted-properties",
+    "no-restricted-properties",
+    "no-restricted-properties",
+  ]);
+  assert.deepEqual(await rules("src/a.ts", code), []);
+  assert.deepEqual(await rules("src/a.test.ts", code, {}), [
+    "no-restricted-properties",
+    "no-restricted-properties",
+    "no-restricted-properties",
+  ]);
+  const deno = "export const value = Deno.env.get('A');\n";
+  assert.deepEqual(await rules("src/a.test.ts", deno), ["no-restricted-properties"]);
+  assert.deepEqual(await rules("src/a.test.ts", deno, {}), ["no-restricted-properties"]);
+});
+
+test("the export named after the file is the main subject", async () => {
+  const code = "function helper() {\n  return 1;\n}\n\nfunction order() {\n  return helper();\n}\n\nexport { helper, order };\n";
+  assert.deepEqual(await allRules("src/order.ts", code), ["lint-standards/stepdown"]);
+});
+
+test("comments are banned in YAML and TOML files except for tool directives", async () => {
+  assert.deepEqual(await allRules("ci.yaml", "# note\nname: CI\n"), ["lint-standards/no-comments"]);
+  assert.deepEqual(
+    await allRules("ci.yaml", "# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json\nname: CI\n"),
+    [],
+  );
+  const action =
+    "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2\n";
+  assert.deepEqual(await allRules("ci.yaml", action), []);
+  assert.deepEqual(await allRules("ci.yaml", "name: CI # v4.2.2\n"), ["lint-standards/no-comments"]);
+  assert.deepEqual(await allRules("pyproject.toml", "# note\n[project]\nname = 'x'\n"), ["lint-standards/no-comments"]);
+  assert.deepEqual(
+    await allRules("pyproject.toml", "#:schema https://json.schemastore.org/pyproject.json\n[project]\nname = 'x'\n"),
+    [],
+  );
+});
+
+async function rules(filePath, code, configOptions = options) {
+  const eslint = new ESLint({
+    cwd: process.cwd(),
+    overrideConfigFile: true,
+    overrideConfig: createConfig(configOptions),
+  });
   const [result] = await eslint.lintText(code, { filePath });
   return result.messages.map((message) => message.ruleId).filter((ruleId) => !ruleId.startsWith("lint-standards/"));
 }
@@ -62,3 +118,13 @@ const options = {
   testUtilsFiles: ["src/test/test-utils.tsx"],
   testUtilsModule: "test/test-utils",
 };
+
+async function allRules(filePath, code, configOptions = options) {
+  const eslint = new ESLint({
+    cwd: process.cwd(),
+    overrideConfigFile: true,
+    overrideConfig: createConfig(configOptions),
+  });
+  const [result] = await eslint.lintText(code, { filePath });
+  return result.messages.map((message) => message.ruleId);
+}

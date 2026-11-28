@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
-import { RuleTester } from "eslint";
+import assert from "node:assert/strict";
+import { ESLint, RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { stepdown } from "../src/eslint/rules/stepdown.mjs";
 
@@ -307,6 +308,77 @@ tester.run("stepdown: test files", stepdown, {
   ],
 });
 
+tester.run("stepdown: file-name subject", stepdown, {
+  valid: [
+    {
+      filename: "src/my-thing.ts",
+      code: lines(
+        "function MyThing() {", "  return 1;", "}", "",
+        "function helper() {}", "",
+        "export { MyThing, helper };",
+      ),
+    },
+    {
+      filename: "src/service.ts",
+      code: lines("function main() {", "  return helper();", "}", "", "function helper() {}", "", "export { main };"),
+    },
+    {
+      filename: "src/Options.ts",
+      code: lines("type Options = { label: string };", "", "function helper() {", "  return 1;", "}", "", "export type { Options };"),
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/order.ts",
+      code: lines("export function helper() {}", "", "export function order() {}"),
+      output: lines("function order() {}", "", "function helper() {}", "", "export { helper };", "export { order };"),
+      errors: [{ messageId: "inlineExport" }, { messageId: "helperAbove" }, { messageId: "inlineExport" }],
+    },
+    {
+      filename: "src/order.ts",
+      code: lines(
+        "function helper() {", "  return 1;", "}", "",
+        "function order() {", "  return helper();", "}", "",
+        "export { helper, order };",
+      ),
+      output: lines(
+        "function order() {", "  return helper();", "}", "",
+        "function helper() {", "  return 1;", "}", "",
+        "export { helper, order };",
+      ),
+      errors: [{ messageId: "helperAbove" }],
+    },
+    {
+      filename: "src/my-thing.ts",
+      code: lines(
+        "function helper() {}", "",
+        "function MyThing() {", "  return helper();", "}", "",
+        "export { helper, MyThing };",
+      ),
+      output: lines(
+        "function MyThing() {", "  return helper();", "}", "",
+        "function helper() {}", "",
+        "export { helper, MyThing };",
+      ),
+      errors: [{ messageId: "helperAbove" }],
+    },
+    {
+      filename: "src/Options.ts",
+      code: lines(
+        "function helper() {", "  return 1;", "}", "",
+        "type Options = { label: string };", "",
+        "export type { Options };",
+      ),
+      output: lines(
+        "type Options = { label: string };", "",
+        "function helper() {", "  return 1;", "}", "",
+        "export type { Options };",
+      ),
+      errors: [{ messageId: "helperAbove" }],
+    },
+  ],
+});
+
 tester.run("stepdown: parameters are not exports", stepdown, {
   valid: [],
   invalid: [
@@ -317,3 +389,47 @@ tester.run("stepdown: parameters are not exports", stepdown, {
     },
   ],
 });
+
+it("file-name subject fixes produce a valid layout", async () => {
+  const eslint = new ESLint({
+    cwd: process.cwd(),
+    overrideConfigFile: true,
+    overrideConfig: [
+      {
+        files: ["**/*.{ts,tsx}"],
+        languageOptions: { parser: tseslint.parser },
+        plugins: { "lint-standards": { rules: { stepdown } } },
+        rules: { "lint-standards/stepdown": "error" },
+      },
+    ],
+  });
+
+  for (const [filename, code] of fixedLayouts) {
+    const [result] = await eslint.lintText(code, { filePath: filename });
+    assert.deepEqual(result.messages, [], filename);
+  }
+});
+
+const fixedLayouts = [
+  ["src/order.ts", lines("function order() {}", "", "function helper() {}", "", "export { helper };", "export { order };")],
+  [
+    "src/order.ts",
+    lines(
+      "function order() {", "  return helper();", "}", "",
+      "function helper() {", "  return 1;", "}", "",
+      "export { helper, order };",
+    ),
+  ],
+  [
+    "src/my-thing.ts",
+    lines(
+      "function MyThing() {", "  return helper();", "}", "",
+      "function helper() {}", "",
+      "export { helper, MyThing };",
+    ),
+  ],
+  [
+    "src/Options.ts",
+    lines("type Options = { label: string };", "", "function helper() {", "  return 1;", "}", "", "export type { Options };"),
+  ],
+];

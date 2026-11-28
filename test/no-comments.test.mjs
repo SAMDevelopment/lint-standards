@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
+import * as yamlParser from "yaml-eslint-parser";
+import * as tomlParser from "toml-eslint-parser";
 import { noComments } from "../src/eslint/rules/no-comments.mjs";
 
 RuleTester.describe = describe;
@@ -48,5 +50,69 @@ tester.run("no-comments", noComments, {
       errors: [noComment],
     },
     { code: "type T = {\n  // field note\n  a: string;\n};", errors: [noComment] },
+  ],
+});
+
+tester.run("no-comments: YAML", noComments, {
+  valid: [
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json\nname: CI\n",
+    },
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "# $schema=https://json.schemastore.org/github-workflow.json\nname: CI\n",
+    },
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2\n",
+    },
+  ],
+  invalid: [
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "# note\nname: CI\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "name: CI # v4.2.2\n",
+      errors: [noComment],
+    },
+    {
+      filename: "ci.yaml",
+      languageOptions: { parser: yamlParser },
+      code: "# yaml-language-server without a directive\nname: CI\n",
+      errors: [noComment],
+    },
+  ],
+});
+
+tester.run("no-comments: TOML", noComments, {
+  valid: [
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "#:schema https://json.schemastore.org/pyproject.json\n[project]\nname = 'x'\n",
+    },
+  ],
+  invalid: [
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "# note\n[project]\nname = 'x'\n",
+      errors: [noComment],
+    },
+    {
+      filename: "pyproject.toml",
+      languageOptions: { parser: tomlParser },
+      code: "[project]\nname = 'x' # v1.2.3\n",
+      errors: [noComment],
+    },
   ],
 });

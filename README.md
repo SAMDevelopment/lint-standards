@@ -10,10 +10,10 @@ There is no build step. Install it as a git dependency pinned to a tag.
 ## Install
 
 ```sh
-npm i -D github:SAMDevelopment/lint-standards#v1.0.3
+npm i -D github:SAMDevelopment/lint-standards#v1.2.0
 ```
 
-Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n and eslint-plugin-testing-library are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
+Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser and toml-eslint-parser are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
 
 ## ESLint
 
@@ -50,9 +50,11 @@ The plugin is also the default export for use without the factory (`plugins: { "
 | `@typescript-eslint/consistent-type-assertions` (`assertionStyle: never`) | typescript-eslint | No `as` casts in production code. `as const` is allowed. Tests exempt. |
 | `@typescript-eslint/no-non-null-assertion` | typescript-eslint | No non-null `!` in production code. Tests exempt. |
 | `n/no-process-env` | eslint-plugin-n | `process.env` only in `configFiles`. Also catches assigning to the env in tests. |
-| `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. |
+| `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
+| `unicorn/prevent-abbreviations` | eslint-plugin-unicorn | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. Object property names and file names are not checked. |
+| `id-length` (`min: 2`) | ESLint | Identifiers have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
 | `lint-standards/stepdown` | this package | Stepdown order, below. Auto-fixable. |
@@ -60,7 +62,7 @@ The plugin is also the default export for use without the factory (`plugins: { "
 
 #### `lint-standards/stepdown`
 
-- Main subject first. In a module the subject is the first thing exported (the first export statement); in a test file it is the first `describe`/`it`/`test`.
+- Main subject first. In a module the subject is the export whose name matches the file name (ignoring case and punctuation), whatever the export order. A matching type counts only when the file exports no values. Without a matching export the subject is the first thing exported (the first export statement). In a test file the subject is the first `describe`/`it`/`test`.
 - Helpers (functions, values, types) follow in first-use order, each just below the code that uses it (depth first).
 - A load-time value goes above its first use only where technically required, meaning it is used while the module loads (module-level code, or a `describe` body in a test). Otherwise it goes below, in first-use order. Functions called at load time pull the values they use above too.
 - No big block above the subject, types included. At most one type, at most `maxSubjectTypeLines` lines (default 10), may sit above it, and only if the subject uses it (props or signature).
@@ -75,6 +77,12 @@ The fix rewrites the whole file layout in one pass and is skipped if it could no
 #### `lint-standards/no-comments`
 
 Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group mentioning copyright, license or SPDX). There is no JSDoc exemption. Text after a directive (`-- reason`) is not policed.
+
+YAML and TOML files are checked too. They also allow comments that tools read: editor schema lines (`# yaml-language-server: $schema=...`, `#:schema ...`, `# $schema=...`, editor modelines) and a version label beside a pinned GitHub Action (`- uses: actions/checkout@<sha> # v4.2.2`). Every other comment in a YAML or TOML file is reported. `.env` files and SQL are not checked.
+
+#### Test dates
+
+Test files may not call `toLocaleDateString`, `toLocaleTimeString` or `toLocaleString`; expected values are written out. A literal date in an expectation needs a fixed time zone and locale in the test setup, otherwise it depends on the machine running the test.
 
 ## stylelint
 
@@ -99,7 +107,7 @@ stylelint only sees plain CSS. For CSS-in-JS (Linaria, styled components) the co
 
 ## Limits
 
-Some conventions (naming, reuse, test design, and similar) cannot be checked mechanically and are not covered.
+Some conventions (reuse, test design, and similar) cannot be checked mechanically and are not covered.
 
 ### Not implemented
 

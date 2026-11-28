@@ -50,7 +50,7 @@ const DEFAULT_MAX_SUBJECT_TYPE_LINES = 10;
 function checkProgram(context, program, options) {
   const sourceCode = context.sourceCode;
   const isTestFile = options.testFilePattern.test(context.filename);
-  const model = buildModel(sourceCode, program, isTestFile, options);
+  const model = buildModel(sourceCode, program, isTestFile, options, context.filename);
   const plan = planLayout(model, options);
   const violations = findViolations(model, plan, options);
   if (violations.length === 0) return;
@@ -66,7 +66,7 @@ function checkProgram(context, program, options) {
   );
 }
 
-function buildModel(sourceCode, program, isTestFile, options) {
+function buildModel(sourceCode, program, isTestFile, options, filename) {
   const items = groupStatements(program.body).map((statements, index) =>
     createItem(sourceCode, statements, index, isTestFile),
   );
@@ -84,7 +84,7 @@ function buildModel(sourceCode, program, isTestFile, options) {
   }
   for (const uses of usesByUser.values()) uses.sort((left, right) => left.position - right.position);
 
-  const model = { sourceCode, items, usesByUser, isTestFile, options };
+  const model = { sourceCode, items, usesByUser, isTestFile, options, filename };
   model.subject = findSubject(model);
   return model;
 }
@@ -229,10 +229,10 @@ function isEagerReference(reference, isTestFile) {
 
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
-function runsDuringModuleEvaluation(fn, isTestFile) {
-  const call = fn.parent;
+function runsDuringModuleEvaluation(callback, isTestFile) {
+  const call = callback.parent;
   if (call.type !== "CallExpression") return false;
-  if (call.callee === fn) return true;
+  if (call.callee === callback) return true;
   return isTestFile && DESCRIBE_ROOTS.has(rootCalleeName(call.callee));
 }
 
@@ -258,6 +258,8 @@ function findSubject(model) {
         TEST_ROOTS.has(rootCalleeName(item.node.expression)),
     );
   }
+  const fileSubject = findFileSubject(model);
+  if (fileSubject) return fileSubject;
   for (const item of model.items) {
     if (item.isInlineExport) return item;
     if (item.kind === "bottomExport") {
@@ -269,6 +271,82 @@ function findSubject(model) {
 }
 
 const TEST_ROOTS = new Set(["describe", "it", "test", "suite"]);
+
+function findFileSubject(model) {
+  const target = normalizeFileName(model.filename);
+  if (!target) return undefined;
+  const { entries, valueExports } = exportEntries(model);
+  const match = entries.find(
+    (entry) => !entry.isType && normalizeName(entry.name) === target,
+  );
+  if (match) return match.item;
+  if (valueExports) return undefined;
+  const typeMatch = entries.find(
+    (entry) => entry.isType && normalizeName(entry.name) === target,
+  );
+  return typeMatch?.item;
+}
+
+function normalizeFileName(filename) {
+  if (!filename || filename.startsWith("<")) return undefined;
+  const base = filename.split(/[\\/]/).at(-1) ?? "";
+  return normalizeName(base.replace(/\.[^.]*$/, "")) || undefined;
+}
+
+function normalizeName(name) {
+  return typeof name === "string" ? name.replace(/[^A-Za-z0-9]/g, "").toLowerCase() : "";
+}
+
+function exportEntries(model) {
+  const entries = [];
+  let valueExports = false;
+
+  for (const item of model.items) {
+    const statement = item.node;
+    if (statement.type === "ExportDefaultDeclaration") {
+      valueExports = true;
+      const name = statement.declaration.type === "Identifier" ? statement.declaration.name : statement.declaration.id?.name;
+      if (name) entries.push({ item: itemForName(model, name) ?? item, name, isType: false });
+      continue;
+    }
+    if (statement.type === "ExportAllDeclaration") {
+      if (statement.exportKind !== "type") valueExports = true;
+      continue;
+    }
+    if (statement.type === "ExportNamedDeclaration") {
+      if (statement.source) {
+        if (statement.exportKind !== "type") valueExports = true;
+        continue;
+      }
+      if (statement.declaration) {
+        entries.push(...namedEntries(item, item.names));
+        if (item.kind !== "type") valueExports = true;
+        continue;
+      }
+      for (const specifier of statement.specifiers) {
+        const target = itemForName(model, specifier.local.name);
+        const isType =
+          statement.exportKind === "type" || specifier.exportKind === "type" || target?.kind === "type";
+        if (!isType) valueExports = true;
+        if (target) {
+          entries.push({ item: target, name: specifier.exported.name ?? specifier.exported.value, isType });
+        }
+      }
+      continue;
+    }
+    if (statement.type === "TSExportAssignment") valueExports = true;
+  }
+
+  return { entries, valueExports };
+}
+
+function itemForName(model, name) {
+  return model.items.find((item) => item.names.includes(name));
+}
+
+function namedEntries(item, names) {
+  return names.map((name) => ({ item, name, isType: item.kind === "type" }));
+}
 
 function exportedSubject(model, exportItem) {
   const statement = exportItem.node;
