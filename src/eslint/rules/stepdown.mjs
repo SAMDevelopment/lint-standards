@@ -1,3 +1,7 @@
+const DEFAULT_TEST_FILE_PATTERN = "\\.(test|spec)\\.[cm]?[jt]sx?$";
+
+const DEFAULT_MAX_SUBJECT_TYPE_LINES = 10;
+
 const stepdown = {
   meta: {
     type: "suggestion",
@@ -43,10 +47,6 @@ const stepdown = {
   },
 };
 
-const DEFAULT_TEST_FILE_PATTERN = "\\.(test|spec)\\.[cm]?[jt]sx?$";
-
-const DEFAULT_MAX_SUBJECT_TYPE_LINES = 10;
-
 function checkProgram(context, program, options) {
   const sourceCode = context.sourceCode;
   const isTestFile = options.testFilePattern.test(context.filename);
@@ -71,6 +71,8 @@ function buildModel(sourceCode, program, isTestFile, options, filename) {
     createItem(sourceCode, statements, index, isTestFile),
   );
   const usesByUser = new Map(items.map((item) => [item, []]));
+  const execution = loadTimeAnalysis(sourceCode, program, isTestFile);
+  const isLoadTime = (reference) => isLoadTimeReference(reference, execution);
 
   for (const target of items) {
     for (const variable of target.variables) {
@@ -81,15 +83,16 @@ function buildModel(sourceCode, program, isTestFile, options, filename) {
         usesByUser.get(user).push({
           target,
           position,
-          eager: isEagerReference(reference, isTestFile),
-          uncertain: isUncertainLoadTimeReference(reference, isTestFile),
+          eager: isLoadTime(reference),
+          uncertain: isLoadTime(reference),
+          write: isMutationReference(reference),
         });
       }
     }
   }
   for (const uses of usesByUser.values()) uses.sort((left, right) => left.position - right.position);
 
-  const model = { sourceCode, items, usesByUser, isTestFile, options, filename };
+  const model = { sourceCode, items, usesByUser, isTestFile, options, filename, execution };
   model.subject = findSubject(model);
   return model;
 }
@@ -168,6 +171,7 @@ function classify(statement, declaration, isTestFile) {
     "ClassDeclaration",
     "VariableDeclaration",
     "TSEnumDeclaration",
+    "TSModuleDeclaration",
   ].includes(declaration.type);
   return isValueDeclaration && isNamedDeclaration(declaration) ? "decl" : "anchor";
 }
@@ -219,29 +223,209 @@ function isInlineExport(statement) {
     : false;
 }
 
-function isEagerReference(reference, isTestFile) {
-  if (reference.isTypeReference) return false;
+function loadTimeAnalysis(sourceCode, program, isTestFile) {
+  const references = sourceCode.scopeManager.scopes.flatMap((scope) => scope.references);
+  const identifierReferences = new Map(references.map((reference) => [reference.identifier, reference]));
+  const execution = {
+    loadFunctions: new Set(),
+    loadClasses: new Set(),
+    references,
+    identifierReferences,
+    program,
+    isTestFile,
+  };
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const reference of references) {
+      if (isTypeOnlyReference(reference) || !isExecutedNode(reference.identifier, execution)) continue;
+      changed = addReferencedValues(reference, execution) || changed;
+    }
+    forEachNode(program, (node) => {
+      if (!["CallExpression", "NewExpression"].includes(node.type) || !isExecutedNode(node, execution)) return;
+      changed = addCallFunctions(node, execution) || changed;
+    });
+  }
+  return execution;
+}
+
+function isTypeOnlyReference(reference) {
+  if (reference.isTypeReference) return true;
   let node = reference.identifier;
   while (node.parent && node.parent.type !== "Program") {
-    const parent = node.parent;
-    if (parent.type === "TSTypeQuery") return false;
-    if (FUNCTION_TYPES.has(parent.type) && !runsDuringModuleEvaluation(parent, isTestFile)) return false;
-    if (parent.type === "PropertyDefinition" && !parent.static && parent.value === node) return false;
-    node = parent;
+    if (node.parent.type === "TSTypeQuery" || node.parent.type === "TSTypeAnnotation") return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+function isExecutedNode(node, execution) {
+  let current = node.parent;
+  while (current) {
+    if (FUNCTION_TYPES.has(current.type)) {
+      if (!execution.loadFunctions.has(current)) return false;
+    } else if (current.type === "PropertyDefinition" && !current.static) {
+      const owner = enclosingClass(current);
+      if (!owner || !execution.loadClasses.has(owner)) return false;
+    }
+    current = current.parent;
   }
   return true;
 }
 
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
-function runsDuringModuleEvaluation(callback, isTestFile) {
-  const call = callback.parent;
-  if (call.type !== "CallExpression") return false;
-  if (call.callee === callback) return true;
-  return isTestFile && DESCRIBE_ROOTS.has(rootCalleeName(call.callee));
+function enclosingClass(node) {
+  let current = node.parent;
+  while (current) {
+    if (current.type === "ClassDeclaration" || current.type === "ClassExpression") return current;
+    current = current.parent;
+  }
+  return undefined;
 }
 
-const DESCRIBE_ROOTS = new Set(["describe", "suite"]);
+function addReferencedValues(reference, execution) {
+  const variable = reference.resolved;
+  if (!variable) return false;
+  let changed = false;
+  for (const definition of variable.defs) {
+    if (definition.node.type !== "VariableDeclarator") continue;
+    changed = addFromInitializer(definition.node.init, variable, execution) || changed;
+  }
+  return changed;
+}
+
+function addFromInitializer(init, variable, execution) {
+  if (!init) return false;
+  if (init.type === "ObjectExpression") {
+    return addFunctionProperties(init, execution) || addAssignedFunctions(variable, execution);
+  }
+  if (init.type === "ArrayExpression") return addFunctionsWithin(init, execution);
+  return false;
+}
+
+function addFunctionProperties(objectExpression, execution) {
+  let changed = false;
+  for (const property of objectExpression.properties) {
+    if (property.type !== "Property") continue;
+    changed = addFunctionsWithin(property.value, execution) || changed;
+  }
+  return changed;
+}
+
+function addFunctionsWithin(node, execution) {
+  if (!node || typeof node.type !== "string") return false;
+  if (FUNCTION_TYPES.has(node.type)) return addLoadFunction(node, execution);
+  if (node.type === "ClassExpression" || node.type === "ClassDeclaration") return addLoadClass(node, execution);
+  if (node.type === "Identifier") {
+    const reference = execution.identifierReferences.get(node);
+    return reference ? addCallableVariable(reference.resolved, execution) : false;
+  }
+  let changed = false;
+  for (const key of Object.keys(node)) {
+    if (key === "parent") continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const child of value) changed = addFunctionsWithin(child, execution) || changed;
+    } else if (value && typeof value.type === "string") {
+      changed = addFunctionsWithin(value, execution) || changed;
+    }
+  }
+  return changed;
+}
+
+function addLoadFunction(node, execution) {
+  if (execution.loadFunctions.has(node)) return false;
+  execution.loadFunctions.add(node);
+  return true;
+}
+
+function addLoadClass(node, execution) {
+  let changed = false;
+  if (!execution.loadClasses.has(node)) {
+    execution.loadClasses.add(node);
+    changed = true;
+  }
+  for (const element of node.body.body) {
+    if (element.type === "MethodDefinition" && element.value) {
+      changed = addLoadFunction(element.value, execution) || changed;
+    }
+    if (element.type === "PropertyDefinition" && element.value) {
+      changed = addFunctionsWithin(element.value, execution) || changed;
+    }
+  }
+  return changed;
+}
+
+function addCallableVariable(variable, execution) {
+  if (!variable) return false;
+  let changed = false;
+  for (const definition of variable.defs) {
+    const node = definition.node;
+    if (node.type === "FunctionDeclaration") changed = addLoadFunction(node, execution) || changed;
+    if (node.type === "ClassDeclaration") changed = addLoadClass(node, execution) || changed;
+    if (node.type === "VariableDeclarator" && node.init) {
+      if (FUNCTION_TYPES.has(node.init.type)) changed = addLoadFunction(node.init, execution) || changed;
+      else if (node.init.type === "ClassExpression") changed = addLoadClass(node.init, execution) || changed;
+    }
+  }
+  return changed;
+}
+
+function addAssignedFunctions(variable, execution) {
+  let changed = false;
+  forEachNode(execution.program, (node) => {
+    if (node.type !== "AssignmentExpression") return;
+    if (node.left.type !== "MemberExpression" || node.left.object.type !== "Identifier") return;
+    const reference = execution.identifierReferences.get(node.left.object);
+    if (!reference || reference.resolved !== variable) return;
+    changed = addFunctionsWithin(node.right, execution) || changed;
+  });
+  return changed;
+}
+
+function forEachNode(node, callback) {
+  if (!node || typeof node.type !== "string") return;
+  callback(node);
+  for (const key of Object.keys(node)) {
+    if (key === "parent") continue;
+    const value = node[key];
+    if (Array.isArray(value)) value.forEach((child) => forEachNode(child, callback));
+    else if (value && typeof value.type === "string") forEachNode(value, callback);
+  }
+}
+
+function addCallFunctions(call, execution) {
+  let changed = addCallableNode(call.callee, execution);
+  if (isLaterTestCall(call, execution.isTestFile)) return changed;
+  for (const argument of call.arguments) changed = addFunctionsWithin(argument, execution) || changed;
+  return changed;
+}
+
+function addCallableNode(node, execution) {
+  if (FUNCTION_TYPES.has(node.type)) return addLoadFunction(node, execution);
+  if (node.type !== "Identifier") return false;
+  const reference = execution.identifierReferences.get(node);
+  if (!reference) return false;
+  return addCallableVariable(reference.resolved, execution);
+}
+
+function isLaterTestCall(call, isTestFile) {
+  return isTestFile && LATER_TEST_ROOTS.has(rootCalleeName(call.callee));
+}
+
+const LATER_TEST_ROOTS = new Set([
+  "after",
+  "afterAll",
+  "afterEach",
+  "before",
+  "beforeAll",
+  "beforeEach",
+  "it",
+  "setup",
+  "teardown",
+  "test",
+]);
 
 function rootCalleeName(node) {
   let current = node;
@@ -254,18 +438,20 @@ function rootCalleeName(node) {
   return undefined;
 }
 
-function isUncertainLoadTimeReference(reference, isTestFile) {
-  if (isTestFile || reference.isTypeReference) return false;
-  let node = reference.identifier;
-  let insideExpressionFunction = false;
-  while (node.parent && node.parent.type !== "Program") {
-    const parent = node.parent;
-    if (parent.type === "TSTypeQuery") return false;
-    if (parent.type === "FunctionDeclaration" || parent.type === "TSDeclareFunction") return false;
-    if (parent.type === "FunctionExpression" || parent.type === "ArrowFunctionExpression") insideExpressionFunction = true;
-    node = parent;
-  }
-  return insideExpressionFunction;
+function isLoadTimeReference(reference, execution) {
+  if (isTypeOnlyReference(reference)) return false;
+  return isExecutedNode(reference.identifier, execution);
+}
+
+function isMutationReference(reference) {
+  if (reference.isWrite()) return true;
+  const parent = reference.identifier.parent;
+  if (parent?.type !== "MemberExpression" || parent.object !== reference.identifier) return false;
+  const grandparent = parent.parent;
+  if (grandparent?.type === "CallExpression" && grandparent.callee === parent) return true;
+  if (grandparent?.type === "AssignmentExpression" && grandparent.left === parent) return true;
+  if (grandparent?.type === "UpdateExpression") return true;
+  return grandparent?.type === "UnaryExpression" && grandparent.operator === "delete";
 }
 
 function findSubject(model) {
@@ -330,20 +516,22 @@ function exportEntries(model) {
       hasValueExport ||= statement.exportKind !== "type";
       continue;
     }
-    if (statement.type === "ExportNamedDeclaration" && statement.source) {
-      hasValueExport ||= statementExportsValue(statement);
+    if (statement.type === "ExportDefaultDeclaration") {
+      hasValueExport = true;
+      entries.push(...entriesForItem(model, item));
+      continue;
+    }
+    if (statement.type === "ExportNamedDeclaration") {
+      if (statement.source) hasValueExport ||= statementExportsValue(statement);
+      else if (statement.declaration) hasValueExport ||= item.kind !== "type";
+      else hasValueExport ||= statementExportsValue(statement);
+      entries.push(...entriesForItem(model, item));
       continue;
     }
     entries.push(...entriesForItem(model, item));
   }
 
   return { entries, valueExports: hasValueExport || entries.some((entry) => !entry.isType) };
-}
-
-function statementExportsValue(statement) {
-  if (statement.exportKind === "type") return false;
-  if (statement.specifiers.length === 0) return true;
-  return statement.specifiers.some((specifier) => specifier.exportKind !== "type");
 }
 
 function entriesForItem(model, item) {
@@ -374,6 +562,12 @@ function itemForName(model, name) {
 
 function namedEntries(item, names) {
   return names.map((name) => ({ item, name, isType: item.kind === "type" }));
+}
+
+function statementExportsValue(statement) {
+  if (statement.exportKind === "type") return false;
+  if (statement.specifiers.length === 0) return true;
+  return statement.specifiers.some((specifier) => specifier.exportKind !== "type");
 }
 
 function exportedSubject(model, exportItem) {
@@ -528,7 +722,11 @@ function isSafeOrder(model, order) {
   if (order.length !== model.items.length || new Set(order).size !== order.length) return false;
   const first = model.items[0];
   if (first.kind === "directive" && order[0] !== first) return false;
-  return respectsEagerDependencies(model, order) && respectsLoadTimeOrder(model, order);
+  return (
+    respectsEagerDependencies(model, order) &&
+    respectsLoadTimeOrder(model, order) &&
+    keepsExecutedOrder(model, order)
+  );
 }
 
 function respectsLoadTimeOrder(model, order) {
@@ -543,6 +741,77 @@ function respectsLoadTimeOrder(model, order) {
   );
 }
 
+function keepsExecutedOrder(model, order) {
+  const original = new Map(model.items.map((item, index) => [item, index]));
+  const positions = new Map(order.map((item, index) => [item, index]));
+  const executed = model.items.filter(isExecutedItem);
+  const reads = new Map(executed.map((item) => [item, executedTargets(model, item)]));
+  const writes = new Map(executed.map((item) => [item, executedMutations(model, item)]));
+  return executed.every((left, leftIndex) =>
+    executed.slice(leftIndex + 1).every((right) => {
+      const shared =
+        sharesWrite(left, right) || sharesWrite(right, left);
+      if (!shared) return true;
+      return original.get(left) < original.get(right) === positions.get(left) < positions.get(right);
+    }),
+  );
+
+  function sharesWrite(writer, reader) {
+    return [...writes.get(writer)].some(
+      (target) => isMutableValue(target) && reads.get(reader).has(target),
+    );
+  }
+}
+
+function isExecutedItem(item) {
+  return ["anchor", "decl", "preamble"].includes(item.kind) && item.declaration.type !== "FunctionDeclaration";
+}
+
+function executedTargets(model, item) {
+  const found = new Set();
+  const pending = model.usesByUser.get(item).filter((use) => use.eager).map((use) => use.target);
+  while (pending.length > 0) {
+    const target = pending.pop();
+    if (found.has(target)) continue;
+    found.add(target);
+    if (isCallable(target)) pending.push(...model.usesByUser.get(target).map((use) => use.target));
+  }
+  return found;
+}
+
+function executedMutations(model, item) {
+  const found = new Set();
+  const seen = new Set([item]);
+  const queue = [item];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    for (const use of model.usesByUser.get(current)) {
+      if (current === item && !use.eager) continue;
+      if (use.write) found.add(use.target);
+      if (isCallable(use.target) && !seen.has(use.target)) {
+        seen.add(use.target);
+        queue.push(use.target);
+      }
+    }
+  }
+  return found;
+}
+
+function isMutableValue(item) {
+  if (item.kind !== "decl") return false;
+  const declaration = item.declaration;
+  if (["ClassDeclaration", "TSEnumDeclaration"].includes(declaration.type)) return true;
+  if (declaration.type !== "VariableDeclaration") return false;
+  return declaration.declarations.some((declarator) => isMutableInitializer(declarator.init));
+}
+
+function isMutableInitializer(init) {
+  if (!init) return false;
+  return ["ArrayExpression", "CallExpression", "NewExpression", "ObjectExpression", "TaggedTemplateExpression"].includes(
+    init.type,
+  );
+}
+
 function findViolations(model, plan, options) {
   const { items, subject } = model;
   const violations = [];
@@ -550,7 +819,9 @@ function findViolations(model, plan, options) {
 
   for (const item of items) {
     if (item.kind === "preamble" && misplacedPreamble(items, item)) add(item, "mockPlacement");
-    if (item.isInlineExport && item.kind !== "anchor" && options.inlineExports === "forbid") add(item, "inlineExport");
+    if (item.isInlineExport && item.kind !== "anchor" && item.declaration.type !== "TSModuleDeclaration") {
+      if (options.inlineExports === "forbid") add(item, "inlineExport");
+    }
     if (item.kind === "bottomExport" && items.slice(item.index + 1).some((later) => later.kind !== "bottomExport")) {
       add(item, "exportNotAtBottom");
     }
@@ -637,6 +908,7 @@ function convertsToBottomExport(item, statement, options) {
     options.inlineExports === "forbid" &&
     item.isInlineExport &&
     item.kind !== "anchor" &&
+    item.declaration.type !== "TSModuleDeclaration" &&
     isInlineExport(statement) &&
     Boolean(statement.declaration)
   );

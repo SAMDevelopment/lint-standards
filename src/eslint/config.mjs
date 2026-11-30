@@ -1,7 +1,6 @@
 import tseslint from "typescript-eslint";
 import nodePlugin from "eslint-plugin-n";
 import testingLibrary from "eslint-plugin-testing-library";
-import unicornPlugin from "eslint-plugin-unicorn";
 import * as yamlParser from "yaml-eslint-parser";
 import * as tomlParser from "toml-eslint-parser";
 import { plugin } from "./plugin.mjs";
@@ -116,9 +115,9 @@ function namingRules() {
   return {
     name: "lint-standards/naming",
     files: SOURCE_FILES,
-    plugins: { unicorn: { rules: { "prevent-abbreviations": abbreviationsWithoutParameterProperties } } },
+    plugins: { "lint-standards": plugin },
     rules: {
-      "unicorn/prevent-abbreviations": [
+      "lint-standards/prevent-abbreviations": [
         "error",
         {
           checkFilenames: false,
@@ -131,22 +130,6 @@ function namingRules() {
     },
   };
 }
-
-const abbreviationsWithoutParameterProperties = {
-  ...unicornPlugin.rules["prevent-abbreviations"],
-  create(context) {
-    const guarded = Object.create(context, {
-      report: {
-        value: (descriptor) => {
-          if (descriptor.node?.parent?.type !== "TSParameterProperty") context.report(descriptor);
-        },
-        configurable: true,
-        writable: true,
-      },
-    });
-    return unicornPlugin.rules["prevent-abbreviations"].create(guarded);
-  },
-};
 
 function testDateRestrictions(testFiles, configFiles) {
   return [
@@ -205,19 +188,23 @@ function configFileComments() {
       files: YAML_FILES,
       languageOptions: { parser: yamlParser },
       plugins: { "lint-standards": plugin },
-      rules: { ...tseslint.configs.disableTypeChecked.rules, "lint-standards/no-comments": "error" },
+      rules: { ...TYPE_CHECKED_OFF, "lint-standards/no-comments": "error" },
     },
     {
       name: "lint-standards/no-comments-toml",
       files: TOML_FILES,
       languageOptions: { parser: tomlParser },
       plugins: { "lint-standards": plugin },
-      rules: { ...tseslint.configs.disableTypeChecked.rules, "lint-standards/no-comments": "error" },
+      rules: { ...TYPE_CHECKED_OFF, "lint-standards/no-comments": "error" },
     },
   ];
 }
 
 const YAML_FILES = ["**/*.{yaml,yml}"];
+
+const TYPE_CHECKED_OFF = Object.fromEntries(
+  Object.keys(tseslint.plugin.rules).map((name) => [`@typescript-eslint/${name}`, "off"]),
+);
 
 const TOML_FILES = ["**/*.toml"];
 

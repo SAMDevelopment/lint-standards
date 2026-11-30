@@ -1,10 +1,9 @@
 import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { ESLint, RuleTester } from "eslint";
+import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { stepdown } from "../src/eslint/rules/stepdown.mjs";
-import { createConfig } from "../src/eslint/index.mjs";
+import { ids, lint, loads } from "./support/lint.mjs";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -467,22 +466,81 @@ for (const [name, filePath, code] of [
   });
 }
 
-async function lint(filePath, code, { fix = false } = {}) {
-  const eslint = new ESLint({
-    cwd: process.cwd(),
-    overrideConfigFile: true,
-    overrideConfig: createConfig(),
-    fix,
+
+
+const F1_HEAD = "function helper() {\n  return LIMIT;\n}\n\nconst LIMIT = 3;\n\n";
+const F1_TAIL = "\nexport { helper, order };\n";
+
+for (const [name, code] of [
+  ["inline callback calling a declared function", `${F1_HEAD}const order = [1, 2].map(() => helper());\n${F1_TAIL}`],
+  ["object method calling a declared function", `${F1_HEAD}const api = { run() { return helper(); } };\n\nconst order = api.run();\n${F1_TAIL}`],
+  ["wrapped function calling a declared function", `${F1_HEAD}const wrap = (callback) => callback;\n\nconst compute = wrap(() => helper());\n\nconst order = compute();\n${F1_TAIL}`],
+  ["function declared inside a callback", `${F1_HEAD}const order = [1].map(() => {\n  function inner() {\n    return LIMIT;\n  }\n  return inner();\n});\n${F1_TAIL}`],
+  ["function declared inside an immediately called function", `${F1_HEAD}const order = (() => {\n  function inner() {\n    return LIMIT;\n  }\n  return inner();\n})();\n${F1_TAIL}`],
+  ["assignment to a method", `${F1_HEAD}const api = {};\napi.run = () => helper();\n\nconst order = api.run();\n${F1_TAIL}`],
+  ["implicit toString", F1_HEAD + "const api = { toString() { return String(helper()); } };\n\nconst order = `${api}`;\n" + F1_TAIL],
+  ["callback that assigns a module variable", "let limit;\n\nfunction helper() {\n  limit = 3;\n  return limit;\n}\n\nconst first = [1].map(() => helper());\n\nconst order = first.length;\n\nexport { helper, order };\n"],
+  ["nested callback calling a declared function", `${F1_HEAD}const order = [[1]].map((row) => row.map(() => helper()));\n${F1_TAIL}`],
+  ["object passed to a load-time function", `${F1_HEAD}function consume(value) {\n  return value.run();\n}\n\nconst order = consume({ run() { return helper(); } });\n${F1_TAIL}`],
+  ["class method called at load", `${F1_HEAD}class Api {\n  run() {\n    return helper();\n  }\n}\n\nconst order = new Api().run();\n${F1_TAIL}`],
+]) {
+  test(`stepdown fix keeps the module loadable: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/order.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
   });
-  const [result] = await eslint.lintText(code, { filePath });
-  return result;
 }
 
-function ids(result) {
-  return result.messages.map((message) => message.ruleId ?? "PARSE");
+test("stepdown fix keeps load-time side effects in order", async () => {
+  const code = "const list = [];\n\nfunction add() {\n  list.push(1);\n}\n\nconst first = add();\n\nconst order = list[0].toFixed();\n\nexport { add, first, order };\n";
+  assert.equal(loads(code), "ok");
+  const { output } = await lint("src/order.mjs", code, { fix: true });
+  assert.equal(loads(output ?? code), "ok");
+});
+
+const LIMIT_IN_TEST = "import test from 'node:test';\n\nconst LIMIT = 3;\n\n";
+
+for (const [name, code] of [
+  ["inline callback", `${LIMIT_IN_TEST}const rows = [1].map((value) => value * LIMIT);\n\ntest("a", () => {});\n\nfor (const row of rows) test("b" + row, () => {});\n`],
+  ["object method", `${LIMIT_IN_TEST}const api = { run() { return LIMIT; } };\n\ntest("a" + api.run(), () => {});\n`],
+]) {
+  test(`stepdown fix keeps a test file loadable: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/zz.test.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
 }
 
-function loads(code) {
-  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
-  return run.status === 0 ? "ok" : /\w*Error: .*/.exec(run.stderr)?.[0];
+for (const [name, filePath, code] of [
+  ["file-named arrow functions", "src/order.mjs", "const helper = () => 1;\n\nconst order = () => helper();\n\nexport { helper, order };\n"],
+  ["constant above an arrow component", "src/card.tsx", "const LABEL = 'a';\n\nconst Card = () => LABEL;\n\nexport { Card };\n"],
+  ["inline export of an arrow function", "src/other.mjs", "export const main = () => helper();\n\nconst helper = () => 1;\n"],
+  ["inline export of an arrow component with a styled part", "src/card.tsx", "export const Card = () => <Wrapper>a</Wrapper>;\n\nconst Wrapper = styled.div``;\n"],
+  ["unrelated arrow function that already sits above its constant", "src/order.mjs", "function helper() {\n  return 1;\n}\n\nfunction order() {\n  return helper();\n}\n\nexport { helper, order };\n\nconst tool = () => LIMIT;\n\nconst LIMIT = 3;\n"],
+  ["arrow component using a later arrow helper", "src/card.tsx", "const Card = () => <Wrapper>{load()}</Wrapper>;\n\nconst Wrapper = styled.div``;\n\nconst load = () => LIMIT;\n\nconst LIMIT = 3;\n\nexport { Card };\n"],
+]) {
+  test(`a safe file is fixed: ${name}`, async () => {
+    const result = await lint(filePath, code, { fix: true });
+    assert.ok(result.output !== undefined);
+    assert.ok(!ids(result).includes("lint-standards/stepdown"));
+  });
 }
+
+const N4_TYPES = "type Helper = { label: string };\n\ntype Options = { helper: Helper };\n\n";
+
+for (const [name, code] of [
+  ["re-exported import", `import { helper } from "./helper";\n\n${N4_TYPES}export { helper };\nexport type { Helper, Options };\n`],
+  ["namespace", `namespace Tools {\n  export const one = 1;\n}\n\n${N4_TYPES}export { Tools };\nexport type { Helper, Options };\n`],
+  ["inline namespace", `export namespace Tools {\n  export const one = 1;\n}\n\n${N4_TYPES}export type { Helper, Options };\n`],
+]) {
+  test(`a matching type is not the subject when the file exports a value: ${name}`, async () => {
+    assert.ok(!ids(await lint("src/options.ts", code)).includes("lint-standards/stepdown"));
+  });
+}
+
+test("an anonymous default export is a value: the matching type does not become the subject", async () => {
+  const code = `${N4_TYPES}export type { Helper, Options };\nexport default () => 1;\n`;
+  const result = await lint("src/options.ts", code);
+  const reported = result.messages.filter((message) => message.message.startsWith("Declare `Helper`"));
+  assert.deepEqual(reported, []);
+});

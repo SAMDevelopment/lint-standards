@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESLint } from "eslint";
 import tseslint from "typescript-eslint";
-import { createConfig } from "../src/eslint/index.mjs";
+import unicornPlugin from "eslint-plugin-unicorn";
+import { ids, lint } from "./support/lint.mjs";
 
 test("type assertions are banned in production but allowed in tests", async () => {
   const production = "const first = value as string;\nconst second = value!;\nconst third = [1] as const;\n";
@@ -33,6 +33,10 @@ test("Deno.env is read only in the configured config files", async () => {
 test("a config file that is also a test file may read Deno.env", async () => {
   const configFiles = { configFiles: ["test/env.test.ts"] };
   assert.deepEqual(await rules("test/env.test.ts", "const value = Deno.env.get('A');\n", configFiles), []);
+});
+
+test("a config file that is also a test file still bans computed dates", async () => {
+  const configFiles = { configFiles: ["test/env.test.ts"] };
   assert.deepEqual(
     await rules("test/env.test.ts", "const value = new Date().toLocaleDateString();\n", configFiles),
     ["no-restricted-properties"],
@@ -64,20 +68,30 @@ test("equality uses strict comparison except for null checks", async () => {
 });
 
 test("abbreviations are written out in full", async () => {
-  assert.deepEqual(await rules("src/a.ts", "const deps = [];\n"), ["unicorn/prevent-abbreviations"]);
+  assert.deepEqual(await allRules("src/a.ts", "const deps = [];\n"), ["lint-standards/prevent-abbreviations"]);
+});
+
+test("the abbreviation allow list keeps ctx, i, props and ref", async () => {
   for (const name of ["ctx", "i", "props", "ref"]) {
-    assert.deepEqual(await rules("src/a.ts", `const ${name} = 1;\n`), [], name);
+    assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
   }
-  assert.deepEqual(await rules("src/a.ts", "const value = { a: 1, deps: 2 };\nconst key = value.a;\n"), []);
-  assert.deepEqual(await rules("src/deps.ts", "const value = 1;\n"), []);
+});
+
+test("abbreviation checks skip object property names and file names", async () => {
+  assert.deepEqual(await allRules("src/a.ts", "const value = { deps: 2 };\nconst key = value.deps;\n"), []);
+  assert.deepEqual(await allRules("src/deps.ts", "const value = 1;\n"), []);
 });
 
 test("identifiers have at least two characters", async () => {
-  assert.deepEqual(await rules("src/a.ts", "const a = 1;\n"), ["id-length"]);
-  assert.deepEqual(await rules("src/a.ts", "const value = 1;\n"), []);
+  assert.deepEqual(await allRules("src/a.ts", "const a = 1;\n"), ["id-length"]);
+  assert.deepEqual(await allRules("src/a.ts", "const value = 1;\n"), []);
   for (const name of ["i", "_", "x", "y", "T"]) {
-    assert.deepEqual(await rules("src/a.ts", `const ${name} = 1;\n`), [], name);
+    assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
   }
+});
+
+test("object property names are exempt from id-length", async () => {
+  assert.deepEqual(await allRules("src/a.ts", "const value = { a: 1 };\nconst key = value.a;\n"), []);
 });
 
 test("test files compute no date text", async () => {
@@ -109,11 +123,51 @@ test("typed linting does not crash on YAML and TOML files", async () => {
   }
 });
 
+test("an unscoped rule that needs parser services does not crash on YAML and TOML files", async () => {
+  const before = [
+    ...tseslint.configs.recommendedTypeChecked,
+    {
+      languageOptions: { parserOptions: { projectService: true } },
+      rules: { "@typescript-eslint/consistent-type-imports": "error" },
+    },
+  ];
+  for (const [filePath, code] of [
+    ["mise.toml", "[tools]\nnode = '22'\n"],
+    ["ci.yml", "name: CI\n"],
+  ]) {
+    assert.deepEqual(await rules(filePath, code, options, before), [], filePath);
+  }
+});
+
+test("a consumer may register eslint-plugin-unicorn itself", async () => {
+  const after = [{ files: ["**/*.ts"], plugins: { unicorn: unicornPlugin }, rules: { "unicorn/no-null": "error" } }];
+  assert.deepEqual(ids(await lint("src/zz.ts", "const value = null;\n", { after })), ["unicorn/no-null"]);
+});
+
 test("the abbreviation fix keeps a parameter property and its uses in step", async () => {
   const code =
     "class Store {\n  constructor(private db: Database) {}\n\n  load() {\n    return this.db;\n  }\n}\n\nexport { Store };\n";
   const { output = code } = await lint("src/store.ts", code, { fix: true });
   assert.equal(/private (\w+)/.exec(output)[1], /this\.(\w+)/.exec(output)[1]);
+});
+
+test("the abbreviation fix keeps a parameter property with a default value and its uses in step", async () => {
+  const code =
+    "class Store {\n  constructor(private db: Database = open()) {}\n\n  load() {\n    return this.db;\n  }\n}\n\nexport { Store };\n";
+  const { output = code } = await lint("src/store.ts", code, { fix: true });
+  assert.equal(/private (\w+)/.exec(output)[1], /this\.(\w+)/.exec(output)[1]);
+});
+
+test("an enum member keeps the name its uses have", async () => {
+  const code = "enum Mode {\n  Dev = 1,\n}\n\nconst value = Mode.Dev;\n\nexport { value };\n";
+  const { output = code } = await lint("src/zz.ts", code, { fix: true });
+  assert.equal(/(\w+) = 1/.exec(output)[1], /Mode\.(\w+)/.exec(output)[1]);
+});
+
+test("an ambient interface that augments a global type keeps its name", async () => {
+  const code = "interface ImportMetaEnv {\n  readonly VITE_URL: string;\n}\n";
+  const { output = code } = await lint("src/vite-env.d.ts", code, { fix: true });
+  assert.ok(output.includes("interface ImportMetaEnv "));
 });
 
 test("the export named after the file is the main subject", async () => {
@@ -139,8 +193,9 @@ test("comments are banned in YAML and TOML files except for tool directives", as
 });
 
 async function rules(filePath, code, configOptions = options, before = []) {
-  const { messages } = await lint(filePath, code, { configOptions, before });
-  return messages.map((message) => message.ruleId).filter((ruleId) => !ruleId.startsWith("lint-standards/"));
+  return ids(await lint(filePath, code, { configOptions, before })).filter(
+    (ruleId) => !ruleId.startsWith("lint-standards/"),
+  );
 }
 
 const options = {
@@ -149,18 +204,6 @@ const options = {
   testUtilsModule: "test/test-utils",
 };
 
-async function lint(filePath, code, { configOptions = options, before = [], fix = false } = {}) {
-  const eslint = new ESLint({
-    cwd: process.cwd(),
-    overrideConfigFile: true,
-    overrideConfig: [...before, ...createConfig(configOptions)],
-    fix,
-  });
-  const [result] = await eslint.lintText(code, { filePath });
-  return result;
-}
-
 async function allRules(filePath, code, configOptions = options) {
-  const { messages } = await lint(filePath, code, { configOptions });
-  return messages.map((message) => message.ruleId);
+  return ids(await lint(filePath, code, { configOptions }));
 }

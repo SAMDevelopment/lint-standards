@@ -65,7 +65,7 @@ function startsFile(sourceCode, comment) {
 }
 
 const STRUCTURED_LICENSE_HEADER =
-  /^(?:\s|\*)*(?:copyright\b|licensed under\b|spdx-license-identifier\b|mit license\b|apache license\b|gnu (?:general public|lesser general public) license\b)/i;
+  /(?:spdx-(?:filecopyrighttext|license-identifier)\b|copyright\s*(?:\(c\)|©|\d{4})|licensed under\b|licensed to the apache\b|the (?:mit|apache|gnu)\b[^\n]*licen[sc]e\b|bsd \d-clause licen[sc]e\b)/i;
 
 const LICENSE_HEADER = /copyright|licen[sc]e|SPDX-License-Identifier/i;
 
@@ -78,20 +78,75 @@ function structuredAllowed(sourceCode, comment, language) {
   if (TOOL_COMMENT.test(comment.value)) return true;
   if (SCHEMA_DIRECTIVE.test(comment.value)) return true;
   if (ANCHORED_DIRECTIVE.test(comment.value)) return true;
-  if (VIM_MODELINE.test(comment.value) || EMACS_MODELINE.test(comment.value)) return true;
+  if (vimModeline(comment.value) || emacsModeline(comment.value)) return true;
   return language === "yaml" && pinnedActionVersion(sourceCode, comment);
 }
 
 const TOOL_COMMENT =
-  /^\s*(?:prettier-ignore(?:-start|-end)?|yamllint\s+(?:disable|enable)\b.*|zizmor:\s*ignore(?:\[[^\]]*\])?.*|renovate:\s*datasource=\S+.*|x-release-please-version|code:\s*language=\S+.*|checkov:skip=\S+.*|gitleaks:allow|noqa\b.*|cspell:.*|trivy:ignore:.*)$/i;
+  /^\s*(?:prettier-ignore(?:-start|-end)?|yamllint\s+(?:disable|enable)(?:-line|-file)?(?:\s+rule:\S+)*\s*|zizmor:\s*ignore(?:\[[^\]]*\])?(?:\s.*)?|renovate:\s*datasource=\S+.*|x-release-please-version|code:\s*language=\S+.*|checkov:skip=\S+(?:\s.*)?|gitleaks:allow|noqa(?::[\s\w,]+)?\s*|cspell:\s*(?:ignore|ignoreRegExp|words?|disable|enable|locale|flagWords?|languageSettings|dictionaries|dictionaryDefinitions)\b.*|trivy:ignore:\S+.*)$/i;
 
-const SCHEMA_DIRECTIVE = /^\s*(?:yaml-language-server:\s*\$schema=https?:\/\/\S+|\$schema[:=]\s*https?:\/\/\S+|toml-schema\s+https?:\/\/\S+)\s*$/i;
+const SCHEMA_DIRECTIVE = /^\s*(?:yaml-language-server:\s*\$schema=\S+|\$schema[:=]\s*\S+|toml-schema\s+\S+)\s*$/i;
 
-const ANCHORED_DIRECTIVE = /^(?::schema\s+https?:\/\/\S+|:tombi\s+\S)/i;
+const ANCHORED_DIRECTIVE =
+  /^(?::schema\s+\S+\s*$|:tombi\s+[\w.-]+\s*=\s*\S+(?:\s*,\s*[\w.-]+\s*=\s*\S+)*\s*$)/i;
 
-const VIM_MODELINE = /^\s*vim?:\s*(?:set\s+\S|(?:ft|filetype|syntax)=)/i;
+function vimModeline(value) {
+  const match = /^\s*vim?:\s*(.*?)\s*$/i.exec(value);
+  if (!match) return false;
+  const body = match[1].replace(/^set\s+/i, "");
+  const tokens = body.includes(":") ? body.split(":") : body.split(/\s+/);
+  if (tokens.length === 0 || tokens.some((token) => token === "")) return false;
+  let hasValue = false;
+  for (const token of tokens) {
+    const option = /^([A-Za-z][A-Za-z0-9_-]*)(?:=([^\s:]+))?$/.exec(token);
+    if (!option) return false;
+    if (option[2] !== undefined) hasValue = true;
+    else if (!VIM_FLAGS.has(option[1].toLowerCase())) return false;
+  }
+  return hasValue || tokens.length > 0;
+}
 
-const EMACS_MODELINE = /^\s*-\*-\s*(?:[\w-]+\s*:\s*[^;]+(?:;\s*[^;]+)*|[\w-]+)\s*-\*-/;
+const VIM_FLAGS = new Set([
+  "autoindent",
+  "et",
+  "expandtab",
+  "list",
+  "noautoindent",
+  "noexpandtab",
+  "nofixendofline",
+  "nolist",
+  "nonumber",
+  "norelativenumber",
+  "nospell",
+  "nowrap",
+  "number",
+  "paste",
+  "relativenumber",
+  "spell",
+  "wrap",
+]);
+
+function emacsModeline(value) {
+  const match = /^\s*-\*-\s*(.*?)\s*-\*-\s*$/.exec(value);
+  if (!match) return false;
+  return match[1].split(";").every((part) => {
+    const entry = /^\s*([\w-]+)\s*:\s*\S[^;]*$/.exec(part);
+    return entry !== null && EMACS_VARIABLES.has(entry[1].toLowerCase());
+  });
+}
+
+const EMACS_VARIABLES = new Set([
+  "buffer-read-only",
+  "coding",
+  "compile-command",
+  "end",
+  "eval",
+  "fill-column",
+  "indent-tabs-mode",
+  "mode",
+  "sentence-end-double-space",
+  "tab-width",
+]);
 
 function pinnedActionVersion(sourceCode, comment) {
   if (!VERSION_LABEL.test(comment.value)) return false;
@@ -99,11 +154,13 @@ function pinnedActionVersion(sourceCode, comment) {
   return PINNED_ACTION.test(line.slice(0, comment.loc.start.column));
 }
 
-const VERSION_NUMBER = /v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)?/;
+const VERSION_NUMBER = /v?\d+(?:\.\d+)*(?:[-+][0-9A-Za-z.-]+)*/;
 
-const VERSION_LABEL = new RegExp(`^\\s*(?:${VERSION_NUMBER.source}|(?:release|tag)[=/]${VERSION_NUMBER.source})\\s*$`);
+const VERSION_LABEL = new RegExp(
+  `^\\s*(?:(?:codeql-bundle-)?${VERSION_NUMBER.source}|(?:release|tag)[=/]${VERSION_NUMBER.source})\\s*$`,
+);
 
 const PINNED_ACTION =
-  /(?:^|[\s-])(?:"uses"|uses)\s*:\s*[^\s#]+@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})\s*$/i;
+  /^\s*(?:-\s+)?(?:\{\s*|,\s*)?(?:"uses"|'uses'|uses)\s*:\s*(?:"[^"\s#]+@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})"|'[^'\s#]+@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64})'|[^\s#]+@(?:[0-9a-f]{40}|sha256:[0-9a-f]{64}))\s*$/i;
 
 export { noComments };

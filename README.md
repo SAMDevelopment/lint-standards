@@ -2,7 +2,7 @@
 
 Shared ESLint and stylelint configuration for TypeScript and React projects. It ships:
 
-- an ESLint plugin (`stepdown`, `no-comments`) and a flat config factory,
+- an ESLint plugin (`stepdown`, `no-comments`, `prevent-abbreviations`) and a flat config factory,
 - a stylelint config.
 
 There is no build step. Install it as a git dependency pinned to a tag.
@@ -55,7 +55,7 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 | `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
-| `unicorn/prevent-abbreviations` | eslint-plugin-unicorn | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. Object property names and file names are not checked. |
+| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
 | `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
@@ -68,19 +68,19 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 - Helpers (functions, values, types) follow in first-use order, each just below the code that uses it (depth first).
 - A load-time value goes above its first use only where technically required, meaning it is used while the module loads (module-level code, or a `describe` body in a test). Otherwise it goes below, in first-use order. Functions called at load time pull the values they use above too.
 - No big block above the subject, types included. At most one type, at most `maxSubjectTypeLines` lines (default 10), may sit above it, and only if the subject uses it (props or signature).
-- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; set `inlineExports: "allow"` in such repos.
+- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports and `export namespace` are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; set `inlineExports: "allow"` in such repos.
 - React order falls out of the above plus one extra: props type, component, helpers, styled components (`styled.x\`\``, `styled(X)\`\``), export.
 - Test files: hoisted `vi.mock`/`vi.hoisted`/`jest.mock` go directly after the imports; helpers and fixtures go below the first `describe`.
 
 Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
 
-The fix rewrites the whole file layout in one pass and is skipped if it could not keep load-time dependencies valid, including when a callback, object method or wrapped function could run while the module loads. It reports without fixing in that case. Run it with a formatter afterwards.
+The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. A function counts as running while the module loads when it is reachable from a load-time call, an argument of one, or a member of an object used at load, including in test files; calls through function declarations and class methods are followed. Arrow functions that only run later do not block the fix. It reports without fixing when a value used by such a reachable function cannot stay above the call. Run it with a formatter afterwards.
 
 #### `lint-standards/no-comments`
 
-Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group mentioning copyright, license or SPDX). There is no JSDoc exemption. Text after a directive (`-- reason`) is not policed.
+Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group naming a copyright year or holder, an SPDX line, or a recognised license such as MIT, Apache, BSD or GNU). There is no JSDoc exemption. Text after an eslint directive (`-- reason`) is not policed; prose that merely starts like another directive is a comment.
 
-YAML and TOML files are checked too. They also allow comments that tools read, in their real directive form. Editor schema lines: `# yaml-language-server: $schema=<url>`, `#:schema <url>`, `# $schema=<url>`, `# toml-schema <url>`. Editor modelines: `# vim: set ...`, `# vim: ft=...`, `# -*- mode: ... -*-`. Tool directives: `# prettier-ignore`, `# yamllint disable ...` / `enable ...`, `# zizmor: ignore[...]`, `# renovate: datasource=...`, `# x-release-please-version`, `# code: language=...`, `#:tombi ...`, `# checkov:skip=...`, `# gitleaks:allow`, `# noqa`, `# cspell:...`, `# trivy:ignore:...`. A version label is allowed only beside a pinned GitHub Action, where the action ref is a commit SHA or a `sha256:` digest (`- uses: actions/checkout@<sha> # v4.2.2`, also `# release/v1` and `# tag=v4.2.2`). Every other comment in a YAML or TOML file is reported, and a license header there must start with a recognised header line. `.env` files and SQL are not checked.
+YAML and TOML files are checked too. They also allow comments that tools read, in their real directive form. Editor schema lines: `# yaml-language-server: $schema=<path-or-url>`, `#:schema <path-or-url>`, `# $schema=<path-or-url>`, `# toml-schema <path-or-url>`. Editor modelines: `# vim: key=value ...`, `# vim: set key=value ...`, colon-separated `# vim:key=value:key=value`, and `# -*- mode: yaml -*-` with known Emacs variables. Tool directives: `# prettier-ignore`, `# yamllint disable rule:...` / `enable rule:...`, `# zizmor: ignore[...]`, `# renovate: datasource=...`, `# x-release-please-version`, `# code: language=...`, `#:tombi key = value`, `# checkov:skip=...`, `# gitleaks:allow`, `# noqa` / `# noqa: E501`, `# cspell:ignore ...` and the other cspell directives, `# trivy:ignore:...`. A version label is allowed only beside a pinned GitHub Action, where the action ref is a commit SHA or a `sha256:` digest (`- uses: actions/checkout@<sha> # v4.2.2`, also `# release/v1`, `# tag=v4.2.2`, pre-release and build suffixes such as `# v4.2.2-rc.1+build.1`, and `# codeql-bundle-v2.1.0`). Every other comment in a YAML or TOML file is reported, and a license header there must contain a recognised copyright, SPDX or license line. `.env` files and SQL are not checked.
 
 #### Test dates
 
