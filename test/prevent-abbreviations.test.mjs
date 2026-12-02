@@ -20,6 +20,9 @@ const suggestion = (code, suggestions) => ({ code, options: [options], errors: [
 tester.run("prevent-abbreviations", plugin.rules["prevent-abbreviations"], {
   valid: [
     valid("const ctx = 1;\nconst i = 1;\nconst props = 1;\nconst ref = 1;\n"),
+    valid("const Ctx = 1;\nconst deps = 1;\nconst Deps = 1;\n"),
+    valid("const AuthCtx = 1;\nconst authCtx = 1;\nconst userDeps = 1;\nconst UserDeps = 1;\n"),
+    valid("const auth_ctx = 1;\nconst button_Ctx = 1;\nconst button_deps = 1;\nconst button_Deps = 1;\n"),
     valid("type Props = { label: string };\n"),
     valid("type Ref = { current: string };\n"),
     valid("const Params = 1;\nconst Env = 1;\nconst Args = 1;\nconst Dir = 1;\n"),
@@ -46,9 +49,6 @@ tester.run("prevent-abbreviations", plugin.rules["prevent-abbreviations"], {
     valid("interface ImportMetaEnv {\n  readonly URL: string;\n}\n", { filename: "src/vite-env.d.cts" }),
   ],
   invalid: [
-    invalid("const deps = [];\n", "const dependencies = [];\n"),
-    invalid("const Ctx = 1;\n", "const Context = 1;\n"),
-    invalid("const AuthCtx = 1;\n", "const AuthContext = 1;\n"),
     invalid("const req = 1;\n", "const request = 1;\n"),
     invalid("const err = 1;\n", "const error = 1;\n"),
     invalid("const reqParams = 1;\n", "const requestParams = 1;\n"),
@@ -56,6 +56,9 @@ tester.run("prevent-abbreviations", plugin.rules["prevent-abbreviations"], {
     invalid("const prevRef = 1;\n", "const previousRef = 1;\n"),
     invalid("const prevParams = 1;\n", "const previousParams = 1;\n"),
     invalid("const prevEnv = 1;\n", "const previousEnv = 1;\n"),
+    invalid("const prevDeps = 1;\n", "const previousDeps = 1;\n"),
+    invalid("const reqCtx = 1;\n", "const requestCtx = 1;\n"),
+    invalid("const depsReq = 1;\n", "const depsRequest = 1;\n"),
     invalid("const prevDir = 1;\n", "const previousDir = 1;\n"),
     invalid("const tempDir = 1;\n", "const temporaryDir = 1;\n"),
     invalid("const inputRefs = 1;\n", "const inputReferences = 1;\n"),

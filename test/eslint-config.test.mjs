@@ -68,11 +68,11 @@ test("equality uses strict comparison except for null checks", async () => {
 });
 
 test("abbreviations are written out in full", async () => {
-  assert.deepEqual(await allRules("src/a.ts", "const deps = [];\n"), ["lint-standards/prevent-abbreviations"]);
+  assert.deepEqual(await allRules("src/a.ts", "const req = 1;\n"), ["lint-standards/prevent-abbreviations"]);
 });
 
-test("the abbreviation allow list keeps ctx, i, props and ref", async () => {
-  for (const name of ["ctx", "i", "props", "ref"]) {
+test("the abbreviation allow list keeps ctx, Ctx, deps, Deps, i, props and ref", async () => {
+  for (const name of ["ctx", "Ctx", "deps", "Deps", "i", "props", "ref"]) {
     assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
   }
 });
@@ -254,6 +254,8 @@ test("another abbreviation in a name with an allowed form is reported and the fi
     ["prevProps", "previousProps"],
     ["prevParams", "previousParams"],
     ["prevEnv", "previousEnv"],
+    ["prevDeps", "previousDeps"],
+    ["reqCtx", "requestCtx"],
     ["tempDir", "temporaryDir"],
   ]) {
     const code = `const ${name} = 1;\n`;
@@ -264,11 +266,10 @@ test("another abbreviation in a name with an allowed form is reported and the fi
   }
 });
 
-test("an abbreviation with Ctx stays reported", async () => {
-  const report = await lint("src/a.ts", "const AuthCtx = 1;\n");
-  assert.ok(ids(report).includes("lint-standards/prevent-abbreviations"));
-  const result = await lint("src/a.ts", "const AuthCtx = 1;\n", { fix: true });
-  assert.ok(result.output.includes("const AuthContext = 1;"), result.output);
+test("Ctx and deps are allowed as whole names and inside longer names", async () => {
+  for (const name of ["Ctx", "deps", "Deps", "AuthCtx", "authCtx", "userDeps", "button_Ctx", "button_deps"]) {
+    assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
+  }
 });
 
 test("the plural Refs stays reported", async () => {
