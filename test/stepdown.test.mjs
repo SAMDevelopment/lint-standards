@@ -544,3 +544,51 @@ test("an anonymous default export is a value: the matching type does not become 
   const reported = result.messages.filter((message) => message.message.startsWith("Declare `Helper`"));
   assert.deepEqual(reported, []);
 });
+
+const R3_HEAD = "function helper() {\n  return LIMIT;\n}\n\nconst LIMIT = 3;\n\n";
+const R3_TAIL = "\nexport { helper, order };\n";
+
+for (const [name, code] of [
+  ["closure returned by an immediately called function", `${R3_HEAD}const run = (() => () => helper())();\n\nconst order = run();\n${R3_TAIL}`],
+  ["function value in a sequence expression", `${R3_HEAD}const run = (0, () => helper());\n\nconst order = run();\n${R3_TAIL}`],
+  ["function assigned to a let later", `${R3_HEAD}let run;\nrun = () => helper();\n\nconst order = run();\n${R3_TAIL}`],
+  ["tagged template", `${R3_HEAD}const tag = (() => () => helper())();\n\nconst order = tag\`x\`;\n${R3_TAIL}`],
+  ["instance of an anonymous class", `${R3_HEAD}const api = new (class {\n  run() {\n    return helper();\n  }\n})();\n\nconst order = api.run();\n${R3_TAIL}`],
+]) {
+  test(`stepdown fix keeps the module loadable after the third review: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/order.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
+}
+
+const R3_TEST_HEAD = "import test from 'node:test';\n\nconst LIMIT = 3;\n\n";
+
+for (const [name, code] of [
+  ["closure returned by an immediately called function", `${R3_TEST_HEAD}const label = (() => () => String(LIMIT))();\n\ntest('a' + label(), () => {});\n`],
+  ["tagged template title", `${R3_TEST_HEAD}const tag = (() => () => String(LIMIT))();\n\ntest(tag\`x\`, () => {});\n`],
+  ["instance of an anonymous class", `${R3_TEST_HEAD}const api = new (class {\n  run() {\n    return LIMIT;\n  }\n})();\n\ntest('a' + api.run(), () => {});\n`],
+]) {
+  test(`stepdown fix keeps a test file loadable after the third review: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/zz.test.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
+}
+
+test("stepdown fix keeps a test file with top-level await passing", async () => {
+  const code = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n\nconst limit = await new Promise((resolve) => setTimeout(() => resolve(3), 50));\n\ntest('reads the limit', () => {\n  assert.equal(limit, 3);\n});\n";
+  assert.equal(loads(code), "ok");
+  const { output } = await lint("src/zz.test.mjs", code, { fix: true });
+  assert.equal(loads(output ?? code), "ok");
+});
+
+for (const [name, filePath, code] of [
+  ["exported object whose method reads it", "src/rule.mjs", "const LIMIT = 3;\n\nconst rule = {\n  create(context) {\n    return LIMIT + context;\n  },\n};\n\nexport { rule };\n"],
+  ["component wrapped in a call", "src/card.mjs", "import { memo } from 'react';\n\nconst LABEL = 'a';\n\nconst Card = memo(() => LABEL);\n\nexport { Card };\n"],
+  ["callback passed to setTimeout", "src/order.mjs", "const LIMIT = 3;\n\nfunction order() {\n  return LIMIT;\n}\n\nsetTimeout(() => order(), 0);\n\nexport { order };\n"],
+]) {
+  test(`a constant above the subject that is not read at load is reported: ${name}`, async () => {
+    assert.ok(ids(await lint(filePath, code)).includes("lint-standards/stepdown"));
+  });
+}

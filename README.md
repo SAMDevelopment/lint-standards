@@ -55,7 +55,7 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 | `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
-| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
+| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. `Props` and `Ref` are allowed inside a longer name (`ButtonProps`, `inputRef`, also in snake case); bare `Props`/`Ref` and plurals such as `Refs` are still reported, and another abbreviation in the same name is reported while its fix keeps `Props`/`Ref` as written (`prevRef` becomes `previousRef`). Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
 | `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
@@ -74,7 +74,7 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 
 Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
 
-The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. A function counts as running while the module loads when it is reachable from a load-time call, an argument of one, or a member of an object used at load, including in test files; calls through function declarations and class methods are followed. Arrow functions that only run later do not block the fix. It reports without fixing when a value used by such a reachable function cannot stay above the call. Run it with a formatter afterwards.
+The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
 
 #### `lint-standards/no-comments`
 

@@ -50,8 +50,8 @@ function licenseHeader(sourceCode, comments, language) {
   }
 
   const text = group.map((comment) => comment.value).join("\n");
-  const pattern = language ? STRUCTURED_LICENSE_HEADER : LICENSE_HEADER;
-  return new Set(pattern.test(text) ? group : []);
+  const allowed = language ? structuredLicense(text) : LICENSE_HEADER.test(text);
+  return new Set(allowed ? group : []);
 }
 
 function adjacent(sourceCode, previous, comment) {
@@ -64,8 +64,21 @@ function startsFile(sourceCode, comment) {
   return before.replace(/^#!.*\n/, "").trim() === "";
 }
 
-const STRUCTURED_LICENSE_HEADER =
-  /(?:spdx-(?:filecopyrighttext|license-identifier)\b|copyright\s*(?:\(c\)|©|\d{4})|licensed under\b|licensed to the apache\b|the (?:mit|apache|gnu)\b[^\n]*licen[sc]e\b|bsd \d-clause licen[sc]e\b)/i;
+function structuredLicense(text) {
+  const lines = text.split("\n").map((line) => line.replace(/^\s*\*?\s*/, "").trim());
+  return lines.some((line) => STRUCTURED_LICENSE_LINES.some((pattern) => pattern.test(line)));
+}
+
+const STRUCTURED_LICENSE_LINES = [
+  /^spdx-(?:filecopyrighttext|license-identifier)\s*:/i,
+  /^copyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:-\d{4})?)?(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^copyright\s+\d{4}(?:-\d{4})?(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^copyright\s+[A-Z][\w&.,'’-]*(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^(?:the\s+)?(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla public|mpl|bsd|isc|unlicense)\b[^\n]*licen[sc]e\b/i,
+  /\blicensed under\b[^\n]*\b(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla|mpl|bsd|isc|unlicense)\b/i,
+  /^licensed to the apache\b/i,
+  /^all rights reserved\.?$/i,
+];
 
 const LICENSE_HEADER = /copyright|licen[sc]e|SPDX-License-Identifier/i;
 
@@ -82,8 +95,22 @@ function structuredAllowed(sourceCode, comment, language) {
   return language === "yaml" && pinnedActionVersion(sourceCode, comment);
 }
 
-const TOOL_COMMENT =
-  /^\s*(?:prettier-ignore(?:-start|-end)?|yamllint\s+(?:disable|enable)(?:-line|-file)?(?:\s+rule:\S+)*\s*|zizmor:\s*ignore(?:\[[^\]]*\])?(?:\s.*)?|renovate:\s*datasource=\S+.*|x-release-please-version|code:\s*language=\S+.*|checkov:skip=\S+(?:\s.*)?|gitleaks:allow|noqa(?::[\s\w,]+)?\s*|cspell:\s*(?:ignore|ignoreRegExp|words?|disable|enable|locale|flagWords?|languageSettings|dictionaries|dictionaryDefinitions)\b.*|trivy:ignore:\S+.*)$/i;
+const TOOL_COMMENT = new RegExp(
+  `^\\s*(?:${[
+    "prettier-ignore(?:-start|-end)?",
+    "yamllint\\s+(?:disable|enable)(?:-line|-file)?(?:\\s+rule:\\S+)*",
+    "zizmor:\\s*ignore(?:\\[[^\\]]*\\])?",
+    "renovate:\\s*(?:[A-Za-z][\\w-]*=\\S+\\s*)+",
+    "x-release-please-version",
+    "code:\\s*language=\\S+(?:\\s+[A-Za-z][\\w-]*=\\S+)*",
+    "checkov:skip=[\\w-]+(?::.*)?",
+    "gitleaks:allow",
+    "noqa(?::\\s*[A-Z]+\\d+(?:[,\\s]+[A-Z]+\\d+)*)?",
+    "cspell:\\s*(?:(?:ignore|ignoreRegExp|words|flagWords|dictionaries|dictionaryDefinitions)\\b.*|(?:disable|enable|locale)\\s*)",
+    "trivy:ignore:\\S+",
+  ].join("|")})\\s*$`,
+  "i",
+);
 
 const SCHEMA_DIRECTIVE = /^\s*(?:yaml-language-server:\s*\$schema=\S+|\$schema[:=]\s*\S+|toml-schema\s+\S+)\s*$/i;
 
@@ -93,25 +120,29 @@ const ANCHORED_DIRECTIVE =
 function vimModeline(value) {
   const match = /^\s*vim?:\s*(.*?)\s*$/i.exec(value);
   if (!match) return false;
-  const body = match[1].replace(/^set\s+/i, "");
-  const tokens = body.includes(":") ? body.split(":") : body.split(/\s+/);
-  if (tokens.length === 0 || tokens.some((token) => token === "")) return false;
-  let hasValue = false;
+  const body = match[1]
+    .replace(/^set\s+/i, "")
+    .replace(/:\s*$/, "")
+    .trim();
+  const tokens = body.split(/[\s:]+/).filter(Boolean);
+  if (tokens.length === 0) return false;
   for (const token of tokens) {
     const option = /^([A-Za-z][A-Za-z0-9_-]*)(?:=([^\s:]+))?$/.exec(token);
     if (!option) return false;
-    if (option[2] !== undefined) hasValue = true;
-    else if (!VIM_FLAGS.has(option[1].toLowerCase())) return false;
+    if (option[2] === undefined && !VIM_FLAGS.has(option[1].toLowerCase())) return false;
   }
-  return hasValue || tokens.length > 0;
+  return true;
 }
 
 const VIM_FLAGS = new Set([
+  "ai",
   "autoindent",
   "et",
   "expandtab",
   "list",
+  "noai",
   "noautoindent",
+  "noet",
   "noexpandtab",
   "nofixendofline",
   "nolist",
@@ -129,8 +160,10 @@ const VIM_FLAGS = new Set([
 function emacsModeline(value) {
   const match = /^\s*-\*-\s*(.*?)\s*-\*-\s*$/.exec(value);
   if (!match) return false;
-  return match[1].split(";").every((part) => {
-    const entry = /^\s*([\w-]+)\s*:\s*\S[^;]*$/.exec(part);
+  const body = match[1].trim();
+  if (/^[A-Za-z][\w+-]*$/.test(body)) return true;
+  return body.split(";").every((part) => {
+    const entry = /^\s*([\w-]+)\s*:\s*(?:\S+|"[^"]*")\s*$/.exec(part);
     return entry !== null && EMACS_VARIABLES.has(entry[1].toLowerCase());
   });
 }

@@ -1,9 +1,11 @@
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
+import assert from "node:assert/strict";
 import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import * as yamlParser from "yaml-eslint-parser";
 import * as tomlParser from "toml-eslint-parser";
 import { noComments } from "../src/eslint/rules/no-comments.mjs";
+import { ids, lint } from "./support/lint.mjs";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -146,3 +148,29 @@ tester.run("no-comments: TOML", noComments, {
     invalidToml("# toml-schema hello there\nname = 'x'\n"),
   ],
 });
+
+for (const code of [
+  "# vim: set ts=2 sw=2 et:\nname: CI\n",
+  "# vim: ai\nname: CI\n",
+  "# -*- yaml -*-\nname: CI\n",
+  "# MIT License\nname: CI\n",
+  "# Apache License, Version 2.0\nname: CI\n",
+  "# Copyright Acme Inc.\n# All rights reserved.\nname: CI\n",
+]) {
+  test(`an editor line or license header stays allowed after the third review: ${JSON.stringify(code)}`, async () => {
+    assert.deepEqual(ids(await lint("ci.yml", code)), []);
+  });
+}
+
+for (const code of [
+  "# zizmor: ignore this whole file please\nname: CI\n",
+  "# renovate: datasource=docker is broken, fix later\nname: CI\n",
+  "# noqa: this, is, prose\nname: CI\n",
+  "# -*- mode: fix this later -*-\nname: CI\n",
+  "# Copyright 2026 is the year we fix this\nname: CI\n",
+  "# Licensed under protest, fix later\nname: CI\n",
+]) {
+  test(`prose shaped like a directive is reported after the third review: ${JSON.stringify(code)}`, async () => {
+    assert.deepEqual(ids(await lint("ci.yml", code)), ["lint-standards/no-comments"]);
+  });
+}

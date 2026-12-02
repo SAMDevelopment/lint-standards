@@ -77,14 +77,23 @@ test("the abbreviation allow list keeps ctx, i, props and ref", async () => {
   }
 });
 
-test("abbreviation checks skip object property names and file names", async () => {
+test("abbreviation checks skip object property names", async () => {
   assert.deepEqual(await allRules("src/a.ts", "const value = { deps: 2 };\nconst key = value.deps;\n"), []);
+});
+
+test("abbreviation checks skip file names", async () => {
   assert.deepEqual(await allRules("src/deps.ts", "const value = 1;\n"), []);
 });
 
-test("identifiers have at least two characters", async () => {
+test("an identifier shorter than two characters is reported", async () => {
   assert.deepEqual(await allRules("src/a.ts", "const a = 1;\n"), ["id-length"]);
+});
+
+test("an identifier with two or more characters is allowed", async () => {
   assert.deepEqual(await allRules("src/a.ts", "const value = 1;\n"), []);
+});
+
+test("the short-name allow list is permitted", async () => {
   for (const name of ["i", "_", "x", "y", "T"]) {
     assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
   }
@@ -191,6 +200,51 @@ test("comments are banned in YAML and TOML files except for tool directives", as
     [],
   );
 });
+
+test("Props and Ref inside a longer name are allowed", async () => {
+  for (const name of ["ButtonProps", "InputProps", "inputRef", "buttonRef", "button_Props", "button_Ref"]) {
+    assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
+  }
+});
+
+test("a bare Props or Ref name is still reported", async () => {
+  assert.deepEqual(await allRules("src/a.ts", "type Props = { label: string };\n"), ["lint-standards/prevent-abbreviations"]);
+  assert.deepEqual(await allRules("src/a.ts", "const Ref = 1;\n"), ["lint-standards/prevent-abbreviations"]);
+});
+
+test("another abbreviation in a name with Props or Ref is reported and the fix keeps them", async () => {
+  for (const [name, replacement] of [["prevRef", "previousRef"], ["prevProps", "previousProps"]]) {
+    const code = `const ${name} = 1;\n`;
+    const report = await lint("src/a.ts", code);
+    assert.deepEqual(ids(report).filter((ruleId) => ruleId === "lint-standards/prevent-abbreviations").length, 1, name);
+    const result = await lint("src/a.ts", code, { fix: true });
+    assert.ok(result.output.includes(`const ${replacement} = 1;`), result.output);
+  }
+});
+
+test("an abbreviation with Ctx stays reported", async () => {
+  const report = await lint("src/a.ts", "const AuthCtx = 1;\n");
+  assert.ok(ids(report).includes("lint-standards/prevent-abbreviations"));
+  const result = await lint("src/a.ts", "const AuthCtx = 1;\n", { fix: true });
+  assert.ok(result.output.includes("const AuthContext = 1;"), result.output);
+});
+
+test("the plural Refs stays reported", async () => {
+  assert.ok((await allRules("src/a.ts", "const inputRefs = 1;\n")).includes("lint-standards/prevent-abbreviations"));
+});
+
+for (const [filePath, code, kept] of [
+  ["src/vite-env.d.mts", "interface ImportMetaEnv {\n  readonly URL: string;\n}\n", "interface ImportMetaEnv "],
+  ["src/vite-env.d.cts", "interface ImportMetaEnv {\n  readonly URL: string;\n}\n", "interface ImportMetaEnv "],
+  ["src/zz.ts", "declare const db: number;\n\nconst value = db;\n\nexport { value };\n", "declare const db:"],
+  ["src/zz.ts", "declare function getEnv(): string;\n\nconst value = getEnv();\n\nexport { value };\n", "declare function getEnv("],
+  ["src/zz.ts", "declare class Env {}\n\nconst value = Env;\n\nexport { value };\n", "declare class Env "],
+]) {
+  test(`an ambient declaration keeps its name after the third review: ${filePath} ${kept}`, async () => {
+    const { output = code } = await lint(filePath, code, { fix: true });
+    assert.ok(output.includes(kept), output);
+  });
+}
 
 async function rules(filePath, code, configOptions = options, before = []) {
   return ids(await lint(filePath, code, { configOptions, before })).filter(
