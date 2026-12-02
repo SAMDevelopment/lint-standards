@@ -66,17 +66,19 @@ function startsFile(sourceCode, comment) {
 
 function structuredLicense(text) {
   const lines = text.split("\n").map((line) => line.replace(/^\s*\*?\s*/, "").trim());
-  return lines.some((line) => STRUCTURED_LICENSE_LINES.some((pattern) => pattern.test(line)));
+  return lines.every(
+    (line) => line === "" || STRUCTURED_LICENSE_LINES.some((pattern) => pattern.test(line)),
+  );
 }
 
 const STRUCTURED_LICENSE_LINES = [
-  /^spdx-(?:filecopyrighttext|license-identifier)\s*:/i,
-  /^copyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:-\d{4})?)?(?:\s+[A-Z][\w&.,'’-]*)*$/,
-  /^copyright\s+\d{4}(?:-\d{4})?(?:\s+[A-Z][\w&.,'’-]*)*$/,
-  /^copyright\s+[A-Z][\w&.,'’-]*(?:\s+[A-Z][\w&.,'’-]*)*$/,
-  /^(?:the\s+)?(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla public|mpl|bsd|isc|unlicense)\b[^\n]*licen[sc]e\b/i,
-  /\blicensed under\b[^\n]*\b(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla|mpl|bsd|isc|unlicense)\b/i,
-  /^licensed to the apache\b/i,
+  /^spdx-(?:filecopyrighttext|license-identifier)\s*:\s*\S.*$/i,
+  /^[Cc]opyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:-\d{4})?)?(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^[Cc]opyright\s+\d{4}(?:-\d{4})?(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^[Cc]opyright\s+[A-Z][\w&.,'’-]*(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^(?:the\s+)?(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla public|mpl|bsd|isc|unlicense)\b[^\n]*licen[sc]e\b(?:\s*\([^)]*\))?(?:\s*,?\s*(?:(?:version|v)\s*)?\d[\w.]*)?\s*$/i,
+  /\blicensed under\b[^\n]*\b(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla|mpl|bsd|isc|unlicense)\b[^\n]*$/i,
+  /^licensed to the apache\b[^\n]*$/i,
   /^all rights reserved\.?$/i,
 ];
 

@@ -545,31 +545,31 @@ test("an anonymous default export is a value: the matching type does not become 
   assert.deepEqual(reported, []);
 });
 
-const R3_HEAD = "function helper() {\n  return LIMIT;\n}\n\nconst LIMIT = 3;\n\n";
-const R3_TAIL = "\nexport { helper, order };\n";
+const HELPER_BEFORE_LIMIT = "function helper() {\n  return LIMIT;\n}\n\nconst LIMIT = 3;\n\n";
+const HELPER_EXPORT = "\nexport { helper, order };\n";
 
 for (const [name, code] of [
-  ["closure returned by an immediately called function", `${R3_HEAD}const run = (() => () => helper())();\n\nconst order = run();\n${R3_TAIL}`],
-  ["function value in a sequence expression", `${R3_HEAD}const run = (0, () => helper());\n\nconst order = run();\n${R3_TAIL}`],
-  ["function assigned to a let later", `${R3_HEAD}let run;\nrun = () => helper();\n\nconst order = run();\n${R3_TAIL}`],
-  ["tagged template", `${R3_HEAD}const tag = (() => () => helper())();\n\nconst order = tag\`x\`;\n${R3_TAIL}`],
-  ["instance of an anonymous class", `${R3_HEAD}const api = new (class {\n  run() {\n    return helper();\n  }\n})();\n\nconst order = api.run();\n${R3_TAIL}`],
+  ["closure returned by an immediately called function", `${HELPER_BEFORE_LIMIT}const run = (() => () => helper())();\n\nconst order = run();\n${HELPER_EXPORT}`],
+  ["function value in a sequence expression", `${HELPER_BEFORE_LIMIT}const run = (0, () => helper());\n\nconst order = run();\n${HELPER_EXPORT}`],
+  ["function assigned to a let later", `${HELPER_BEFORE_LIMIT}let run;\nrun = () => helper();\n\nconst order = run();\n${HELPER_EXPORT}`],
+  ["tagged template", `${HELPER_BEFORE_LIMIT}const tag = (() => () => helper())();\n\nconst order = tag\`x\`;\n${HELPER_EXPORT}`],
+  ["instance of an anonymous class", `${HELPER_BEFORE_LIMIT}const api = new (class {\n  run() {\n    return helper();\n  }\n})();\n\nconst order = api.run();\n${HELPER_EXPORT}`],
 ]) {
-  test(`stepdown fix keeps the module loadable after the third review: ${name}`, async () => {
+  test(`stepdown fix keeps the module loadable: ${name}`, async () => {
     assert.equal(loads(code), "ok");
     const { output } = await lint("src/order.mjs", code, { fix: true });
     assert.equal(loads(output ?? code), "ok");
   });
 }
 
-const R3_TEST_HEAD = "import test from 'node:test';\n\nconst LIMIT = 3;\n\n";
+const TEST_LIMIT_HEAD = "import test from 'node:test';\n\nconst LIMIT = 3;\n\n";
 
 for (const [name, code] of [
-  ["closure returned by an immediately called function", `${R3_TEST_HEAD}const label = (() => () => String(LIMIT))();\n\ntest('a' + label(), () => {});\n`],
-  ["tagged template title", `${R3_TEST_HEAD}const tag = (() => () => String(LIMIT))();\n\ntest(tag\`x\`, () => {});\n`],
-  ["instance of an anonymous class", `${R3_TEST_HEAD}const api = new (class {\n  run() {\n    return LIMIT;\n  }\n})();\n\ntest('a' + api.run(), () => {});\n`],
+  ["closure returned by an immediately called function", `${TEST_LIMIT_HEAD}const label = (() => () => String(LIMIT))();\n\ntest('a' + label(), () => {});\n`],
+  ["tagged template title", `${TEST_LIMIT_HEAD}const tag = (() => () => String(LIMIT))();\n\ntest(tag\`x\`, () => {});\n`],
+  ["instance of an anonymous class", `${TEST_LIMIT_HEAD}const api = new (class {\n  run() {\n    return LIMIT;\n  }\n})();\n\ntest('a' + api.run(), () => {});\n`],
 ]) {
-  test(`stepdown fix keeps a test file loadable after the third review: ${name}`, async () => {
+  test(`stepdown fix keeps a test file loadable: ${name}`, async () => {
     assert.equal(loads(code), "ok");
     const { output } = await lint("src/zz.test.mjs", code, { fix: true });
     assert.equal(loads(output ?? code), "ok");
@@ -592,3 +592,46 @@ for (const [name, filePath, code] of [
     assert.ok(ids(await lint(filePath, code)).includes("lint-standards/stepdown"));
   });
 }
+
+for (const [name, code] of [
+  ["an exported initializer passes a function to map", "const LIMIT = 3;\n\nexport const order = [1].map(helper);\n\nfunction helper() {\n  return LIMIT;\n}\n"],
+  ["an exported initializer passes a function to a call", "const LIMIT = 3;\n\nexport const order = run(helper);\n\nfunction run(callback) {\n  return callback();\n}\n\nfunction helper() {\n  return LIMIT;\n}\n"],
+  ["a default export passes a function to map", "const LIMIT = 3;\n\nfunction helper() {\n  return LIMIT;\n}\n\nexport default [1].map(helper);\n"],
+  ["an exported initializer passes an inline function", "const LIMIT = 3;\n\nexport const order = [1].map(() => helper());\n\nfunction helper() {\n  return LIMIT;\n}\n"],
+  ["a default export passes an inline function", "const LIMIT = 3;\n\nexport default run(() => helper());\n\nfunction run(callback) {\n  return callback();\n}\n\nfunction helper() {\n  return LIMIT;\n}\n"],
+]) {
+  test(`stepdown fix keeps the module loadable: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint("src/order.mjs", code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
+}
+
+for (const [name, filePath, code] of [
+  ["an exported class reads a constant above it", "src/store.mjs", "const LIMIT = 3;\n\nclass Store {\n  read() {\n    return LIMIT;\n  }\n}\n\nexport { Store };\n"],
+  ["an exported class has helpers out of first-use order", "src/store.mjs", "class Store {\n  first() {\n    return first();\n  }\n\n  second() {\n    return LIMIT;\n  }\n}\n\nconst LIMIT = 3;\n\nfunction first() {\n  return 1;\n}\n\nexport { Store };\n"],
+  ["an exported object has helpers out of first-use order", "src/rule.mjs", "const rule = {\n  create() {\n    return [first(), LIMIT];\n  },\n};\n\nconst LIMIT = 3;\n\nfunction first() {\n  return 1;\n}\n\nexport { rule };\n"],
+  ["a function stored in an array has helpers out of order", "src/order.mjs", "function order() {\n  return [first(), LIMIT];\n}\n\nconst LIMIT = 3;\n\nfunction first() {\n  return 1;\n}\n\nconst STEPS = [order];\n\nexport { order, STEPS };\n"],
+]) {
+  test(`stepdown fixes a file whose functions only run after load: ${name}`, async () => {
+    const { output, messages } = await lint(filePath, code, { fix: true });
+    assert.deepEqual(messages.filter((message) => message.ruleId === "lint-standards/stepdown"), []);
+    assert.equal(loads(output ?? code), "ok");
+  });
+}
+
+test("stepdown accepts a constant between a custom element class and its define call", async () => {
+  const code = "class Card {\n  constructor() {\n    this.limit = LIMIT;\n  }\n}\n\nconst LIMIT = 3;\n\ncustomElements.define('x-card', Card);\n\nexport { Card };\n";
+  assert.deepEqual(ids(await lint("src/card.mjs", code)), []);
+});
+
+test("stepdown reports a constant below the define call that constructs the class", async () => {
+  const code = "class Card {\n  constructor() {\n    this.limit = LIMIT;\n  }\n}\n\ncustomElements.define('x-card', Card);\n\nconst LIMIT = 3;\n\nexport { Card };\n";
+  assert.ok(ids(await lint("src/card.mjs", code)).includes("lint-standards/stepdown"));
+});
+
+test("stepdown keeps a constant above the subject when a callback passed by name reads it at load", async () => {
+  const code = "const LIMIT = 3;\n\nconst order = [1].map(helper);\n\nfunction helper() {\n  return LIMIT;\n}\n\nexport { order };\n";
+  const result = await lint("src/order.mjs", code);
+  assert.ok(!result.messages.some((message) => message.message.startsWith("Declare `LIMIT` below")), JSON.stringify(result.messages));
+});

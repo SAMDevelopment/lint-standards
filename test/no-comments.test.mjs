@@ -157,7 +157,7 @@ for (const code of [
   "# Apache License, Version 2.0\nname: CI\n",
   "# Copyright Acme Inc.\n# All rights reserved.\nname: CI\n",
 ]) {
-  test(`an editor line or license header stays allowed after the third review: ${JSON.stringify(code)}`, async () => {
+  test(`an editor line or license header stays allowed: ${JSON.stringify(code)}`, async () => {
     assert.deepEqual(ids(await lint("ci.yml", code)), []);
   });
 }
@@ -170,7 +170,28 @@ for (const code of [
   "# Copyright 2026 is the year we fix this\nname: CI\n",
   "# Licensed under protest, fix later\nname: CI\n",
 ]) {
-  test(`prose shaped like a directive is reported after the third review: ${JSON.stringify(code)}`, async () => {
+  test(`prose shaped like a directive is reported: ${JSON.stringify(code)}`, async () => {
     assert.deepEqual(ids(await lint("ci.yml", code)), ["lint-standards/no-comments"]);
+  });
+}
+
+for (const [filePath, code] of [
+  ["ci.yml", "# Copyright (c) 2024 Acme\nname: CI\n"],
+  ["ci.yml", "# Copyright 2024 Acme\nname: CI\n"],
+  ["ci.yml", "# Copyright © 2024 Acme Inc.\nname: CI\n"],
+  ["a.toml", "# Copyright 2024 Acme\nname = 1\n"],
+]) {
+  test(`a capitalised copyright line stays allowed: ${filePath} ${JSON.stringify(code)}`, async () => {
+    assert.deepEqual(ids(await lint(filePath, code)), []);
+  });
+}
+
+for (const code of [
+  "# MIT License\n# TODO fix this hack later\nname: CI\n",
+  "# fix this later\n# All rights reserved.\nname: CI\n",
+  "# MIT License is what we use, fix later\nname: CI\n",
+]) {
+  test(`prose inside a license comment group is reported: ${JSON.stringify(code)}`, async () => {
+    assert.ok(ids(await lint("ci.yml", code)).includes("lint-standards/no-comments"));
   });
 }

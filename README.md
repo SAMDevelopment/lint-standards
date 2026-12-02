@@ -74,12 +74,10 @@ These short forms stay as written because a framework or package API spells them
 | `env` | `process.env`, `import.meta.env`, `Deno.env`, CSS `env()` |
 | `args` | Node `util.parseArgs({ args })` |
 | `dir` | Node `fs.Dir`, `path.parse().dir`; Next.js `next({ dir })` |
-| `ext` | Node `path.parse().ext`, `path.extname` |
 | `src` | DOM `HTMLImageElement.src`, `HTMLScriptElement.src` |
 | `utils` | Vitest `Assertion.utils`; this package's `testUtilsFiles` and `testUtilsModule` |
 | `fn` | Vitest `vi.fn` |
 | `dev` | Next.js `next({ dev })` |
-| `var` | CSS `var()` |
 
 Plurals (`Refs`, `dirs`, `vars`) and singulars the API does not spell (`Param`, `Arg`) stay reported, and so do `Ctx`, `deps`, `req`, `res`, `e` and `err`.
 

@@ -117,46 +117,43 @@ function namingRules() {
     files: SOURCE_FILES,
     plugins: { "lint-standards": plugin },
     rules: {
-      "lint-standards/prevent-abbreviations": [
-        "error",
-        {
-          checkFilenames: false,
-          checkProperties: false,
-          replacements: { deps: { dependencies: true } },
-          allowList: {
-            args: true,
-            Args: true,
-            ctx: true,
-            dev: true,
-            Dev: true,
-            dir: true,
-            Dir: true,
-            env: true,
-            Env: true,
-            ext: true,
-            Ext: true,
-            fn: true,
-            Fn: true,
-            i: true,
-            params: true,
-            Params: true,
-            props: true,
-            Props: true,
-            ref: true,
-            Ref: true,
-            src: true,
-            Src: true,
-            utils: true,
-            Utils: true,
-            var: true,
-            Var: true,
-          },
-        },
-      ],
+      "lint-standards/prevent-abbreviations": ["error", ABBREVIATION_OPTIONS],
       "id-length": ["error", { min: 2, exceptions: ["i", "_", "x", "y", "T"], properties: "never" }],
     },
   };
 }
+
+const ABBREVIATION_OPTIONS = {
+  checkFilenames: false,
+  checkProperties: false,
+  replacements: { deps: { dependencies: true } },
+  allowList: {
+    args: true,
+    Args: true,
+    ctx: true,
+    dev: true,
+    Dev: true,
+    dir: true,
+    Dir: true,
+    env: true,
+    Env: true,
+    ext: true,
+    fn: true,
+    Fn: true,
+    i: true,
+    params: true,
+    Params: true,
+    props: true,
+    Props: true,
+    ref: true,
+    Ref: true,
+    src: true,
+    Src: true,
+    utils: true,
+    Utils: true,
+    var: true,
+  },
+};
 
 function testDateRestrictions(testFiles, configFiles) {
   return [
@@ -235,4 +232,4 @@ const TYPE_CHECKED_OFF = Object.fromEntries(
 
 const TOML_FILES = ["**/*.toml"];
 
-export { createConfig };
+export { createConfig, ABBREVIATION_OPTIONS };

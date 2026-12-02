@@ -84,7 +84,7 @@ function buildModel(sourceCode, program, isTestFile, options, filename) {
         usesByUser.get(user).push({
           target,
           position,
-          eager: isDefiniteLoad(reference),
+          definite: isDefiniteLoad(reference),
           possible: isPossibleLoad(reference),
           write: isMutationReference(reference),
         });
@@ -237,7 +237,7 @@ function loadTimeAnalysis(sourceCode, program, isTestFile) {
     deferred: new Set(),
     definite: new Set(),
   };
-  execution.deferred = findDeferredFunctions(execution);
+  findDeferredFunctions(execution);
   findDefiniteFunctions(execution);
   return execution;
 }
@@ -274,7 +274,7 @@ function enclosingFunction(node) {
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
 function findDeferredFunctions(execution) {
-  const deferred = new Set();
+  const deferred = execution.deferred;
   const candidates = [];
   forEachNode(execution.program, (node) => {
     if (!FUNCTION_TYPES.has(node.type)) return;
@@ -295,7 +295,6 @@ function findDeferredFunctions(execution) {
       changed = true;
     }
   }
-  return deferred;
 }
 
 function ownerVariable(node, execution) {
@@ -306,11 +305,35 @@ function ownerVariable(node, execution) {
   if (parent?.type === "VariableDeclarator" && parent.init === node && parent.id.type === "Identifier") {
     return declaredVariable(execution.sourceCode, parent.parent, parent.id.name);
   }
-  return undefined;
+  return containerVariable(node, execution);
 }
 
 function declaredVariable(sourceCode, node, name) {
   return sourceCode.getDeclaredVariables(node).find((variable) => variable.name === name);
+}
+
+function containerVariable(node, execution) {
+  const parent = node.parent;
+  if (parent?.type === "MethodDefinition" && parent.value === node) {
+    return declarationVariable(parent.parent?.parent, execution);
+  }
+  if (parent?.type === "Property" && parent.value === node && parent.parent?.type === "ObjectExpression") {
+    return declarationVariable(parent.parent, execution);
+  }
+  return undefined;
+}
+
+function declarationVariable(node, execution) {
+  if (!node) return undefined;
+  if (node.type === "ClassDeclaration" && node.id) {
+    return declaredVariable(execution.sourceCode, node, node.id.name);
+  }
+  if (node.type !== "ClassExpression" && node.type !== "ObjectExpression") return undefined;
+  const parent = node.parent;
+  if (parent?.type === "VariableDeclarator" && parent.init === node && parent.id.type === "Identifier") {
+    return declaredVariable(execution.sourceCode, parent.parent, parent.id.name);
+  }
+  return undefined;
 }
 
 function seedDeferredTestCallbacks(execution, deferred) {
@@ -354,9 +377,9 @@ function isDeferredReference(reference, deferred) {
   while (node.parent) {
     const parent = node.parent;
     if (parent.type === "ExportNamedDeclaration") {
-      if (parent.declaration === node || parent.specifiers.includes(node)) return true;
+      if (parent.specifiers.includes(node)) return true;
     } else if (parent.type === "ExportDefaultDeclaration") {
-      if (parent.declaration === node) return true;
+      if (parent.declaration === node && node.type === "Identifier") return true;
     } else if (
       FUNCTION_TYPES.has(parent.type) ||
       parent.type === "ClassDeclaration" ||
@@ -437,6 +460,7 @@ function enclosingClass(node) {
 function addDefiniteCall(call, execution) {
   let changed = addDefiniteCallables(call.callee, execution);
   changed = addDefiniteCallArguments(call, execution) || changed;
+  changed = addDefiniteConstruction(call, execution) || changed;
   return changed;
 }
 
@@ -609,7 +633,9 @@ function addDefiniteCallArguments(call, execution) {
 function addDirectFunctionArguments(arguments_, execution) {
   let changed = false;
   for (const argument of arguments_) {
-    if (FUNCTION_TYPES.has(argument.type)) changed = addDefiniteNode(argument, execution) || changed;
+    for (const callable of resolveCallables(argument, execution)) {
+      changed = addDefiniteNode(callable, execution) || changed;
+    }
   }
   return changed;
 }
@@ -664,6 +690,31 @@ function addDefiniteMethod(owner, name, execution) {
     }
   }
   return changed;
+}
+
+function addDefiniteConstruction(call, execution) {
+  if (!isCustomElementDefine(call.callee)) return false;
+  let changed = addDefiniteCallables(call.arguments[1], execution);
+  for (const callable of resolveCallables(call.arguments[1], execution)) {
+    if (callable.type !== "ClassDeclaration" && callable.type !== "ClassExpression") continue;
+    for (const element of callable.body.body) {
+      if (element.type === "MethodDefinition" && element.kind === "constructor") {
+        changed = addDefiniteNode(element.value, execution) || changed;
+      }
+    }
+  }
+  return changed;
+}
+
+function isCustomElementDefine(callee) {
+  return (
+    callee.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "customElements" &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "define"
+  );
 }
 
 function addDefiniteNew(node, execution) {
@@ -894,18 +945,18 @@ function planLayout(model, options) {
 
 function pinnedAbove(model, sources) {
   const pinned = new Set();
-  const pending = sources.flatMap((source) => eagerDependencies(model, source));
+  const pending = sources.flatMap((source) => definiteDependencies(model, source));
   while (pending.length > 0) {
     const item = pending.pop();
     if (pinned.has(item) || sources.includes(item)) continue;
     pinned.add(item);
-    pending.push(...eagerDependencies(model, item));
+    pending.push(...definiteDependencies(model, item));
   }
   return pinned;
 }
 
-function eagerDependencies(model, user) {
-  return collectDependencies(model, user, "eager");
+function definiteDependencies(model, user) {
+  return collectDependencies(model, user, "definite");
 }
 
 function collectDependencies(model, user, field) {
@@ -961,16 +1012,10 @@ function tailOrder(model, placed, bottom, roots) {
   const order = [];
   const seen = new Set(placed);
 
-  const tailAnchors = items.filter((item) => item.kind === "anchor" && item.index > subject.index && !seen.has(item));
-  for (const anchor of tailAnchors) {
-    seen.add(anchor);
-    order.push(anchor);
-  }
-
   const emit = (item) => {
     if (seen.has(item)) return;
     seen.add(item);
-    for (const dependency of eagerDependencies(model, item)) emit(dependency);
+    for (const dependency of definiteDependencies(model, item)) emit(dependency);
     order.push(item);
     visit(item);
   };
@@ -980,6 +1025,13 @@ function tailOrder(model, placed, bottom, roots) {
     }
   };
 
+  const tailAnchors = items.filter((item) => item.kind === "anchor" && item.index > subject.index && !seen.has(item));
+  for (const anchor of tailAnchors) {
+    for (const dependency of definiteDependencies(model, anchor)) emit(dependency);
+    if (seen.has(anchor)) continue;
+    seen.add(anchor);
+    order.push(anchor);
+  }
   [...roots.filter(Boolean), ...tailAnchors, ...bottom].forEach(visit);
   items.filter((item) => item.kind === "decl" || item.kind === "type").forEach(emit);
 
@@ -1003,11 +1055,14 @@ function isStyledComponent(item) {
 }
 
 function respectsPossibleDependencies(model, order) {
+  const original = new Map(model.items.map((item, index) => [item, index]));
   const positions = new Map(order.map((item, index) => [item, index]));
   return order.every((item) =>
-    possibleDependencies(model, item).every(
-      (dependency) => !positions.has(dependency) || positions.get(dependency) < positions.get(item),
-    ),
+    possibleDependencies(model, item).every((dependency) => {
+      if (!positions.has(dependency)) return true;
+      if (original.get(dependency) > original.get(item)) return true;
+      return positions.get(dependency) < positions.get(item);
+    }),
   );
 }
 
@@ -1109,6 +1164,15 @@ function findViolations(model, plan, options) {
   }
   if (!subject) return violations;
 
+  for (const item of items) {
+    if (!isCustomElementDefineItem(item)) continue;
+    for (const dependency of definiteDependencies(model, item)) {
+      if (dependency.index > item.index) {
+        add(dependency, "outOfOrder", { previous: describeItem(item) });
+      }
+    }
+  }
+
   for (const item of items.slice(0, subject.index)) {
     if (!["decl", "type"].includes(item.kind) || plan.pinned.has(item) || item === plan.smallType) continue;
     add(item, item.kind === "type" ? "typeAbove" : "helperAbove");
@@ -1144,6 +1208,14 @@ function misplacedPreamble(items, preamble) {
     (other) =>
       (other.index < preamble.index && !["directive", "import", "preamble"].includes(other.kind)) ||
       (other.index > preamble.index && other.kind === "import"),
+  );
+}
+
+function isCustomElementDefineItem(item) {
+  return (
+    item.node.type === "ExpressionStatement" &&
+    item.node.expression.type === "CallExpression" &&
+    isCustomElementDefine(item.node.expression.callee)
   );
 }
 

@@ -222,12 +222,10 @@ test("the API-spelled short forms are allowed", async () => {
     "Env",
     "Args",
     "Dir",
-    "Ext",
     "Src",
     "Utils",
     "Fn",
     "Dev",
-    "Var",
     "params",
     "env",
     "args",
@@ -241,12 +239,10 @@ test("the API-spelled short forms are allowed", async () => {
     "buildEnvFiles",
     "parseArgs",
     "imageDir",
-    "fileExt",
     "imageSrc",
     "testUtilsFiles",
     "viFn",
     "startNextDevServer",
-    "cssVarName",
   ]) {
     assert.deepEqual(await allRules("src/a.ts", `type ${name} = 1;\n`), [], name);
   }
@@ -286,9 +282,21 @@ for (const [filePath, code, kept] of [
   ["src/zz.ts", "declare function getEnv(): string;\n\nconst value = getEnv();\n\nexport { value };\n", "declare function getEnv("],
   ["src/zz.ts", "declare class Env {}\n\nconst value = Env;\n\nexport { value };\n", "declare class Env "],
 ]) {
-  test(`an ambient declaration keeps its name after the third review: ${filePath} ${kept}`, async () => {
+  test(`an ambient declaration keeps its name: ${filePath} ${kept}`, async () => {
     const { output = code } = await lint(filePath, code, { fix: true });
     assert.ok(output.includes(kept), output);
+  });
+}
+
+for (const [name, replacement] of [
+  ["fileExt", "fileExtension"],
+  ["cssVar", "cssVariable"],
+]) {
+  test(`a capitalised short form no API spells is reported: ${name}`, async () => {
+    const code = `const ${name} = 1;\n\nexport { ${name} };\n`;
+    assert.deepEqual(ids(await lint("src/zz.ts", code)), ["lint-standards/prevent-abbreviations"]);
+    const { output = code } = await lint("src/zz.ts", code, { fix: true });
+    assert.ok(output.includes(replacement), output);
   });
 }
 
