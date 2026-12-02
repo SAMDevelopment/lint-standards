@@ -55,12 +55,33 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 | `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
-| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed. `Props` and `Ref` are allowed inside a longer name (`ButtonProps`, `inputRef`, also in snake case); bare `Props`/`Ref` and plurals such as `Refs` are still reported, and another abbreviation in the same name is reported while its fix keeps `Props`/`Ref` as written (`prevRef` becomes `previousRef`). Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
+| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full; `deps` becomes `dependencies`. `ctx`, `i`, `props` and `ref` are allowed, as are the API-spelled short forms below. An allowed form works as a whole name and as a camelCase, PascalCase or snake-case part of a longer name (`Params`, `params`, `buildEnvFiles`, `button_Props`); plurals and other variants the API does not spell are still reported. `Ctx` and `deps` stay reported. Another abbreviation in the same name is reported while its fix keeps the allowed part as written (`prevRef` becomes `previousRef`, `prevParams` becomes `previousParams`). Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
 | `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
 | `lint-standards/stepdown` | this package | Stepdown order, below. Auto-fixable. |
 | `lint-standards/no-comments` | this package | No comments. |
+
+#### Allowed short forms
+
+These short forms stay as written because a framework or package API spells them that way. An identifier the API declares counts; a docs-only parameter name or callback convention does not.
+
+| Form | Spelled by |
+| --- | --- |
+| `props`, `Props` | React `Component.props`, `ComponentProps`, `PropsWithChildren`, `PropsWithoutRef` |
+| `ref`, `Ref` | React `Ref<T>`, `RefObject`, `forwardRef` |
+| `params` | Next.js page `params`, `generateStaticParams`, `dynamicParams`; `URLSearchParams` |
+| `env` | `process.env`, `import.meta.env`, `Deno.env`, CSS `env()` |
+| `args` | Node `util.parseArgs({ args })` |
+| `dir` | Node `fs.Dir`, `path.parse().dir`; Next.js `next({ dir })` |
+| `ext` | Node `path.parse().ext`, `path.extname` |
+| `src` | DOM `HTMLImageElement.src`, `HTMLScriptElement.src` |
+| `utils` | Vitest `Assertion.utils`; this package's `testUtilsFiles` and `testUtilsModule` |
+| `fn` | Vitest `vi.fn` |
+| `dev` | Next.js `next({ dev })` |
+| `var` | CSS `var()` |
+
+Plurals (`Refs`, `dirs`, `vars`) and singulars the API does not spell (`Param`, `Arg`) stay reported, and so do `Ctx`, `deps`, `req`, `res`, `e` and `err`.
 
 #### `lint-standards/stepdown`
 

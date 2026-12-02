@@ -201,19 +201,65 @@ test("comments are banned in YAML and TOML files except for tool directives", as
   );
 });
 
-test("Props and Ref inside a longer name are allowed", async () => {
-  for (const name of ["ButtonProps", "InputProps", "inputRef", "buttonRef", "button_Props", "button_Ref"]) {
-    assert.deepEqual(await allRules("src/a.ts", `const ${name} = 1;\n`), [], name);
+test("Props and Ref are allowed as a whole name and inside a longer name", async () => {
+  for (const name of [
+    "Props",
+    "Ref",
+    "ButtonProps",
+    "InputProps",
+    "inputRef",
+    "buttonRef",
+    "button_Props",
+    "button_Ref",
+  ]) {
+    assert.deepEqual(await allRules("src/a.ts", `type ${name} = 1;\n`), [], name);
   }
 });
 
-test("a bare Props or Ref name is still reported", async () => {
-  assert.deepEqual(await allRules("src/a.ts", "type Props = { label: string };\n"), ["lint-standards/prevent-abbreviations"]);
-  assert.deepEqual(await allRules("src/a.ts", "const Ref = 1;\n"), ["lint-standards/prevent-abbreviations"]);
+test("the API-spelled short forms are allowed", async () => {
+  for (const name of [
+    "Params",
+    "Env",
+    "Args",
+    "Dir",
+    "Ext",
+    "Src",
+    "Utils",
+    "Fn",
+    "Dev",
+    "Var",
+    "params",
+    "env",
+    "args",
+    "dir",
+    "ext",
+    "src",
+    "utils",
+    "fn",
+    "dev",
+    "generateStaticParams",
+    "buildEnvFiles",
+    "parseArgs",
+    "imageDir",
+    "fileExt",
+    "imageSrc",
+    "testUtilsFiles",
+    "viFn",
+    "startNextDevServer",
+    "cssVarName",
+  ]) {
+    assert.deepEqual(await allRules("src/a.ts", `type ${name} = 1;\n`), [], name);
+  }
 });
 
-test("another abbreviation in a name with Props or Ref is reported and the fix keeps them", async () => {
-  for (const [name, replacement] of [["prevRef", "previousRef"], ["prevProps", "previousProps"]]) {
+test("another abbreviation in a name with an allowed form is reported and the fix keeps it", async () => {
+  for (const [name, replacement] of [
+    ["prevRef", "previousRef"],
+    ["prevProps", "previousProps"],
+    ["prevParams", "previousParams"],
+    ["prevEnv", "previousEnv"],
+    ["tempDir", "temporaryDir"],
+  ]) {
     const code = `const ${name} = 1;\n`;
     const report = await lint("src/a.ts", code);
     assert.deepEqual(ids(report).filter((ruleId) => ruleId === "lint-standards/prevent-abbreviations").length, 1, name);
