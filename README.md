@@ -2,7 +2,7 @@
 
 Shared ESLint and stylelint configuration for TypeScript and React projects. It ships:
 
-- an ESLint plugin (`stepdown`, `no-comments`) and a flat config factory,
+- an ESLint plugin (`stepdown`, `no-comments`, `prevent-abbreviations`) and a flat config factory,
 - a stylelint config.
 
 There is no build step. Install it as a git dependency pinned to a tag.
@@ -10,10 +10,10 @@ There is no build step. Install it as a git dependency pinned to a tag.
 ## Install
 
 ```sh
-npm i -D github:SAMDevelopment/lint-standards#v1.0.3
+npm i -D github:SAMDevelopment/lint-standards#v1.2.0
 ```
 
-Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n and eslint-plugin-testing-library are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
+Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser and toml-eslint-parser are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
 
 ## ESLint
 
@@ -43,6 +43,8 @@ The package has no per-file exemption lists; `configFiles` and `testUtilsFiles` 
 
 The plugin is also the default export for use without the factory (`plugins: { "lint-standards": plugin }`).
 
+Place `createConfig()` after the TypeScript configs it extends. With unscoped typed linting, for example `[...tseslint.configs.recommendedTypeChecked, { languageOptions: { parserOptions: { projectService: true } } }, ...createConfig()]`, the YAML and TOML blocks switch the type-checked rules off so `eslint .` does not crash on those files. Do not put `tseslint.configs.recommended` after `createConfig()`: it parses YAML and TOML as TypeScript.
+
 ### Rules
 
 | Rule | Source | What it enforces |
@@ -50,31 +52,58 @@ The plugin is also the default export for use without the factory (`plugins: { "
 | `@typescript-eslint/consistent-type-assertions` (`assertionStyle: never`) | typescript-eslint | No `as` casts in production code. `as const` is allowed. Tests exempt. |
 | `@typescript-eslint/no-non-null-assertion` | typescript-eslint | No non-null `!` in production code. Tests exempt. |
 | `n/no-process-env` | eslint-plugin-n | `process.env` only in `configFiles`. Also catches assigning to the env in tests. |
-| `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. |
+| `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
 | `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
+| `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full. `ctx`/`Ctx` and `deps`/`Deps` are allowed; these are the owner's choice, not an API spelling. `i`, `props` and `ref` are allowed, as are the API-spelled short forms below. An allowed form works as a whole name and as a camelCase, PascalCase or snake-case part of a longer name (`Params`, `params`, `buildEnvFiles`, `button_Props`); plurals and other variants the API does not spell are still reported. Another abbreviation in the same name is reported while its fix keeps the allowed part as written (`prevRef` becomes `previousRef`, `prevParams` becomes `previousParams`, `prevDeps` becomes `previousDeps`). Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
+| `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
 | `testing-library/await-async-events` (`eventModule: userEvent`) | eslint-plugin-testing-library | userEvent interactions are awaited. |
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
 | `lint-standards/stepdown` | this package | Stepdown order, below. Auto-fixable. |
 | `lint-standards/no-comments` | this package | No comments. |
 
+#### Allowed short forms
+
+These short forms stay as written because a framework or package API spells them that way. An identifier the API declares counts; a docs-only parameter name or callback convention does not.
+
+| Form | Spelled by |
+| --- | --- |
+| `props`, `Props` | React `Component.props`, `ComponentProps`, `PropsWithChildren`, `PropsWithoutRef` |
+| `ref`, `Ref` | React `Ref<T>`, `RefObject`, `forwardRef` |
+| `params` | Next.js page `params`, `generateStaticParams`, `dynamicParams`; `URLSearchParams` |
+| `env` | `process.env`, `import.meta.env`, `Deno.env`, CSS `env()` |
+| `args` | Node `util.parseArgs({ args })` |
+| `dir` | Node `fs.Dir`, `path.parse().dir`; Next.js `next({ dir })` |
+| `src` | DOM `HTMLImageElement.src`, `HTMLScriptElement.src` |
+| `utils` | Vitest `Assertion.utils`; this package's `testUtilsFiles` and `testUtilsModule` |
+| `fn` | Vitest `vi.fn` |
+| `dev` | Next.js `next({ dev })` |
+
+`ctx`/`Ctx` and `deps`/`Deps` are allowed by the owner's choice rather than an API spelling. They follow the same whole-name and part rules. Only these casing variants are allow-listed; `dep` and `Ctxs` are not. Plurals (`Refs`, `dirs`, `vars`) and singulars the API does not spell (`Param`, `Arg`) stay reported, and so do `req`, `res`, `e` and `err`.
+
 #### `lint-standards/stepdown`
 
-- Main subject first. In a module the subject is the first thing exported (the first export statement); in a test file it is the first `describe`/`it`/`test`.
+- Main subject first. In a module the subject is the export whose name matches the file name (ignoring case and punctuation), whatever the export order. A matching type counts only when the file exports no values. Without a matching export the subject is the first thing exported (the first export statement). In a test file the subject is the first `describe`/`it`/`test`.
 - Helpers (functions, values, types) follow in first-use order, each just below the code that uses it (depth first).
 - A load-time value goes above its first use only where technically required, meaning it is used while the module loads (module-level code, or a `describe` body in a test). Otherwise it goes below, in first-use order. Functions called at load time pull the values they use above too.
 - No big block above the subject, types included. At most one type, at most `maxSubjectTypeLines` lines (default 10), may sit above it, and only if the subject uses it (props or signature).
-- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; set `inlineExports: "allow"` in such repos.
+- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports and `export namespace` are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; set `inlineExports: "allow"` in such repos.
 - React order falls out of the above plus one extra: props type, component, helpers, styled components (`styled.x\`\``, `styled(X)\`\``), export.
 - Test files: hoisted `vi.mock`/`vi.hoisted`/`jest.mock` go directly after the imports; helpers and fixtures go below the first `describe`.
 
 Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
 
-The fix rewrites the whole file layout in one pass and is skipped if it could not keep load-time dependencies valid. It reports without fixing in that case. Run it with a formatter afterwards.
+The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
 
 #### `lint-standards/no-comments`
 
-Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group mentioning copyright, license or SPDX). There is no JSDoc exemption. Text after a directive (`-- reason`) is not policed.
+Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), and a license header at the very top of the file (a leading comment group naming a copyright year or holder, an SPDX line, or a recognised license such as MIT, Apache, BSD or GNU). There is no JSDoc exemption. Text after an eslint directive (`-- reason`) is not policed; prose that merely starts like another directive is a comment.
+
+YAML and TOML files are checked too. They also allow comments that tools read, in their real directive form. Editor schema lines: `# yaml-language-server: $schema=<path-or-url>`, `#:schema <path-or-url>`, `# $schema=<path-or-url>`, `# toml-schema <path-or-url>`. Editor modelines: `# vim: key=value ...`, `# vim: set key=value ...`, colon-separated `# vim:key=value:key=value`, and `# -*- mode: yaml -*-` with known Emacs variables. Tool directives: `# prettier-ignore`, `# yamllint disable rule:...` / `enable rule:...`, `# zizmor: ignore[...]`, `# renovate: datasource=...`, `# x-release-please-version`, `# code: language=...`, `#:tombi key = value`, `# checkov:skip=...`, `# gitleaks:allow`, `# noqa` / `# noqa: E501`, `# cspell:ignore ...` and the other cspell directives, `# trivy:ignore:...`. A version label is allowed only beside a pinned GitHub Action, where the action ref is a commit SHA or a `sha256:` digest (`- uses: actions/checkout@<sha> # v4.2.2`, also `# release/v1`, `# tag=v4.2.2`, pre-release and build suffixes such as `# v4.2.2-rc.1+build.1`, and `# codeql-bundle-v2.1.0`). Every other comment in a YAML or TOML file is reported, and a license header there must contain a recognised copyright, SPDX or license line. `.env` files and SQL are not checked.
+
+#### Test dates
+
+Test files may not call `toLocaleDateString`, `toLocaleTimeString` or `toLocaleString`; expected values are written out. A literal date in an expectation needs a fixed time zone and locale in the test setup, otherwise it depends on the machine running the test.
 
 ## stylelint
 
@@ -99,7 +128,7 @@ stylelint only sees plain CSS. For CSS-in-JS (Linaria, styled components) the co
 
 ## Limits
 
-Some conventions (naming, reuse, test design, and similar) cannot be checked mechanically and are not covered.
+Some conventions (reuse, test design, and similar) cannot be checked mechanically and are not covered.
 
 ### Not implemented
 

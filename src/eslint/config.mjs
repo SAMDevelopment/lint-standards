@@ -1,13 +1,15 @@
 import tseslint from "typescript-eslint";
 import nodePlugin from "eslint-plugin-n";
 import testingLibrary from "eslint-plugin-testing-library";
+import * as yamlParser from "yaml-eslint-parser";
+import * as tomlParser from "toml-eslint-parser";
 import { plugin } from "./plugin.mjs";
 
 function createConfig(options = {}) {
   const {
     configFiles = [],
-    testUtilsFiles = [],
-    testUtilsModule,
+    testUtilsFiles: testUtilityFiles = [],
+    testUtilsModule: testUtilityModule,
     testFiles = DEFAULT_TEST_FILES,
     stepdown = {},
   } = options;
@@ -16,10 +18,13 @@ function createConfig(options = {}) {
     typescriptParser(),
     productionTypeAssertions(testFiles),
     environmentOnlyInConfig(configFiles),
-    testingLibraryImportsOnlyInWrapper(testUtilsFiles),
+    testingLibraryImportsOnlyInWrapper(testUtilityFiles),
     strictEquality(),
-    testingLibraryRules(testFiles, testUtilsModule),
+    namingRules(),
+    ...testDateRestrictions(testFiles, configFiles),
+    testingLibraryRules(testFiles, testUtilityModule),
     ownRules(stepdown),
+    ...configFileComments(),
   ];
 }
 
@@ -56,25 +61,26 @@ function environmentOnlyInConfig(configFiles) {
     plugins: { n: nodePlugin },
     rules: {
       "n/no-process-env": "error",
-      "no-restricted-properties": [
-        "error",
-        {
-          object: "Deno",
-          property: "env",
-          message: "Read environment variables only in the config modules.",
-        },
-      ],
+      "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS],
     },
   };
 }
 
 const SOURCE_FILES = ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"];
 
-function testingLibraryImportsOnlyInWrapper(testUtilsFiles) {
+const ENVIRONMENT_RESTRICTIONS = [
+  {
+    object: "Deno",
+    property: "env",
+    message: "Read environment variables only in the config modules.",
+  },
+];
+
+function testingLibraryImportsOnlyInWrapper(testUtilityFiles) {
   return {
     name: "lint-standards/testing-library-wrapper",
     files: SOURCE_FILES,
-    ignores: testUtilsFiles,
+    ignores: testUtilityFiles,
     rules: {
       "no-restricted-imports": [
         "error",
@@ -105,12 +111,84 @@ function strictEquality() {
   };
 }
 
-function testingLibraryRules(testFiles, testUtilsModule) {
+function namingRules() {
+  return {
+    name: "lint-standards/naming",
+    files: SOURCE_FILES,
+    plugins: { "lint-standards": plugin },
+    rules: {
+      "lint-standards/prevent-abbreviations": ["error", ABBREVIATION_OPTIONS],
+      "id-length": ["error", { min: 2, exceptions: ["i", "_", "x", "y", "T"], properties: "never" }],
+    },
+  };
+}
+
+const ABBREVIATION_OPTIONS = {
+  checkFilenames: false,
+  checkProperties: false,
+  replacements: { deps: { dependencies: true } },
+  allowList: {
+    args: true,
+    Args: true,
+    ctx: true,
+    Ctx: true,
+    deps: true,
+    Deps: true,
+    dev: true,
+    Dev: true,
+    dir: true,
+    Dir: true,
+    env: true,
+    Env: true,
+    ext: true,
+    fn: true,
+    Fn: true,
+    i: true,
+    params: true,
+    Params: true,
+    props: true,
+    Props: true,
+    ref: true,
+    Ref: true,
+    src: true,
+    Src: true,
+    utils: true,
+    Utils: true,
+    var: true,
+  },
+};
+
+function testDateRestrictions(testFiles, configFiles) {
+  return [
+    {
+      name: "lint-standards/test-dates",
+      files: testFiles,
+      rules: {
+        "no-restricted-properties": ["error", ...DATE_RESTRICTIONS],
+      },
+    },
+    {
+      name: "lint-standards/test-environment",
+      files: testFiles,
+      ignores: configFiles,
+      rules: {
+        "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS, ...DATE_RESTRICTIONS],
+      },
+    },
+  ];
+}
+
+const DATE_RESTRICTIONS = ["toLocaleDateString", "toLocaleTimeString", "toLocaleString"].map((property) => ({
+  property,
+  message: "Write the expected date or value out instead of formatting it in the test.",
+}));
+
+function testingLibraryRules(testFiles, testUtilityModule) {
   return {
     name: "lint-standards/testing-library",
     files: testFiles,
     plugins: { "testing-library": testingLibrary },
-    settings: testUtilsModule ? { "testing-library/utils-module": testUtilsModule } : {},
+    settings: testUtilityModule ? { "testing-library/utils-module": testUtilityModule } : {},
     rules: {
       "testing-library/await-async-events": ["error", { eventModule: "userEvent" }],
       "testing-library/prefer-user-event": "error",
@@ -130,4 +208,31 @@ function ownRules(stepdown) {
   };
 }
 
-export { createConfig };
+function configFileComments() {
+  return [
+    {
+      name: "lint-standards/no-comments-yaml",
+      files: YAML_FILES,
+      languageOptions: { parser: yamlParser },
+      plugins: { "lint-standards": plugin },
+      rules: { ...TYPE_CHECKED_OFF, "lint-standards/no-comments": "error" },
+    },
+    {
+      name: "lint-standards/no-comments-toml",
+      files: TOML_FILES,
+      languageOptions: { parser: tomlParser },
+      plugins: { "lint-standards": plugin },
+      rules: { ...TYPE_CHECKED_OFF, "lint-standards/no-comments": "error" },
+    },
+  ];
+}
+
+const YAML_FILES = ["**/*.{yaml,yml}"];
+
+const TYPE_CHECKED_OFF = Object.fromEntries(
+  Object.keys(tseslint.plugin.rules).map((name) => [`@typescript-eslint/${name}`, "off"]),
+);
+
+const TOML_FILES = ["**/*.toml"];
+
+export { createConfig, ABBREVIATION_OPTIONS };
