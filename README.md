@@ -1,19 +1,21 @@
 # lint-standards
 
-Shared ESLint and stylelint configuration for TypeScript and React projects. It ships:
+Shared ESLint, stylelint and knip configuration for TypeScript and React projects. It ships:
 
 - an ESLint plugin (`stepdown`, `no-comments`, `prevent-abbreviations`) and a flat config factory,
-- a stylelint config.
+- a stylelint config,
+- a knip config factory,
+- a command that checks `AGENTS.md`, its `CLAUDE.md` link and the files they point to.
 
 There is no build step. Install it as a git dependency pinned to a tag.
 
 ## Install
 
 ```sh
-npm i -D github:SAMDevelopment/lint-standards#v1.2.0
+npm i -D github:SAMDevelopment/lint-standards#v1.3.0
 ```
 
-Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser and toml-eslint-parser are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
+Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser, toml-eslint-parser and knip are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
 
 ## ESLint
 
@@ -104,6 +106,42 @@ YAML and TOML files are checked too. They also allow comments that tools read, i
 #### Test dates
 
 Test files may not call `toLocaleDateString`, `toLocaleTimeString` or `toLocaleString`; expected values are written out. A literal date in an expectation needs a fixed time zone and locale in the test setup, otherwise it depends on the machine running the test.
+
+## knip
+
+The factory builds a project's config from its own entry points and exceptions. `knip` is installed with this package, so a consuming project does not need to list it as a dependency.
+
+```js
+import { createKnipConfig } from "@samdevelopment/lint-standards/knip";
+
+export default createKnipConfig({
+  entry: ["src/index.ts"],
+  ignore: ["src/generated/**"],
+});
+```
+
+`entry` and `ignore` default to empty arrays; other knip fields pass through. `ignoreBinaries` always contains `knip`, so a `knip` npm script is not reported as an unlisted binary. Pass `ignoreBinaries` to add more patterns.
+
+Name the file `knip.config.js` (knip does not load `.mjs` configs) and run it without adding a dependency:
+
+```sh
+npx knip
+```
+
+## Agent instruction files
+
+```sh
+npx lint-standards-check-agents
+```
+
+The command checks that:
+
+- `AGENTS.md` and `CLAUDE.md` both exist.
+- `CLAUDE.md` is a symbolic link to `AGENTS.md` (`ln -s AGENTS.md CLAUDE.md`).
+- `AGENTS.md` does not import itself with `@AGENTS.md`.
+- Markdown links, `@` imports and backtick mentions of `docs/….md` files in `AGENTS.md` and `docs/agents/` point to existing files.
+
+Git-ignored targets are skipped. Folders, source file names and top-level files mentioned without a link are not checked. The command exits non-zero with a message when a check fails.
 
 ## stylelint
 
