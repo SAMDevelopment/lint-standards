@@ -138,10 +138,24 @@ The command checks that:
 
 - `AGENTS.md` and `CLAUDE.md` both exist.
 - `CLAUDE.md` is a symbolic link to `AGENTS.md` (`ln -s AGENTS.md CLAUDE.md`).
-- `AGENTS.md` does not import itself with `@AGENTS.md`.
+- `AGENTS.md` does not import itself with `@AGENTS.md` or `@CLAUDE.md`.
 - Markdown links, `@` imports and backtick mentions of `docs/….md` files in `AGENTS.md` and `docs/agents/` point to existing files.
 
-Git-ignored targets are skipped. Folders, source file names and top-level files mentioned without a link are not checked. The command exits non-zero with a message when a check fails.
+Git-ignored targets are skipped. Folders, source file names and top-level files mentioned without a link are not checked. Only `.md` files under `docs/agents/` are scanned. The command exits non-zero with a message when a check fails.
+
+## In your lint command
+
+Wire both checks into the project's `lint` script so `npm run lint` runs them with the other checks:
+
+```json
+{
+  "scripts": {
+    "lint": "eslint . && lint-standards-check-agents && knip"
+  }
+}
+```
+
+Both commands come from this package's dependencies, so the project does not add `knip` or the agent command to its own `package.json`.
 
 ## stylelint
 

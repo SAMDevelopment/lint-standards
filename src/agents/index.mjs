@@ -8,30 +8,33 @@ function checkAgentInstructions(projectDirectory = process.cwd()) {
   const claudePath = join(projectDirectory, "CLAUDE.md");
   checkRequiredFiles(errors, agentsPath, claudePath);
   checkClaudeLink(errors, agentsPath, claudePath);
-  if (!isFile(agentsPath)) return errors;
+  if (!pathInfo(agentsPath)?.isFile()) return errors;
   checkSelfImport(errors, agentsPath);
   for (const filePath of pointerFiles(projectDirectory, agentsPath)) {
-    checkPointers(errors, projectDirectory, filePath);
+    checkPointers({ errors, projectDirectory, filePath });
   }
   return errors;
 }
 
 function checkRequiredFiles(errors, agentsPath, claudePath) {
-  if (!exists(agentsPath)) errors.push("AGENTS.md is missing.");
-  if (!exists(claudePath)) errors.push("CLAUDE.md is missing.");
+  if (!pathInfo(agentsPath)) errors.push("AGENTS.md is missing.");
+  if (!pathInfo(claudePath)) errors.push("CLAUDE.md is missing.");
 }
 
-function exists(path) {
+function pathInfo(path) {
   try {
-    lstatSync(path);
-    return true;
+    return statSync(path);
   } catch {
-    return false;
+    try {
+      return lstatSync(path);
+    } catch {
+      return undefined;
+    }
   }
 }
 
 function checkClaudeLink(errors, agentsPath, claudePath) {
-  if (!exists(claudePath)) return;
+  if (!pathInfo(claudePath)) return;
   if (!lstatSync(claudePath).isSymbolicLink()) {
     errors.push("CLAUDE.md must be a symbolic link to AGENTS.md.");
     return;
@@ -40,25 +43,24 @@ function checkClaudeLink(errors, agentsPath, claudePath) {
   if (target !== resolve(agentsPath)) errors.push("CLAUDE.md must point to AGENTS.md.");
 }
 
-function isFile(path) {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
 function checkSelfImport(errors, agentsPath) {
+  const reported = new Set();
   for (const target of importsIn(readFileSync(agentsPath, "utf8"))) {
-    if (isSelfImport(target)) errors.push("AGENTS.md imports itself with @AGENTS.md.");
+    if (!isSelfImport(target)) continue;
+    const name = target.replace(/^\.\//, "");
+    if (reported.has(name)) continue;
+    reported.add(name);
+    errors.push(`AGENTS.md imports itself with @${name}.`);
   }
 }
 
 function importsIn(text) {
-  return [...text.matchAll(IMPORT_PATTERN)].map((match) => match[1].replace(/[.,;:!?]+$/, ""));
+  return [...text.matchAll(IMPORT_PATTERN)]
+    .map((match) => match[1].replace(/[.,;:!?]+$/, ""))
+    .filter((target) => !isAbsolute(target));
 }
 
-const IMPORT_PATTERN = /(?<![\w.])@((?:\.{1,2}\/)?[\w@./-]+)/g;
+const IMPORT_PATTERN = /(?<![\w.])@((?:\.{1,2}\/)?[\w@./-]*\.md)\b/g;
 
 function isSelfImport(target) {
   return SELF_TARGETS.includes(target.replace(/^\.\//, ""));
@@ -71,29 +73,31 @@ function pointerFiles(projectDirectory, agentsPath) {
 }
 
 function filesUnder(directory) {
-  if (!exists(directory)) return [];
+  if (!pathInfo(directory)) return [];
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return filesUnder(path);
-    if (entry.isFile()) return [path];
+    if (entry.isFile() && entry.name.endsWith(".md")) return [path];
     return [];
   });
 }
 
-function checkPointers(errors, projectDirectory, filePath) {
-  const text = stripFences(readFileSync(filePath, "utf8"));
+function checkPointers(context) {
+  const text = stripCodeBlocks(readFileSync(context.filePath, "utf8"));
   const prose = text.replace(INLINE_CODE_PATTERN, "");
-  for (const target of markdownLinks(prose)) checkPointer(errors, projectDirectory, filePath, target, "link");
+  for (const target of markdownLinks(prose)) checkPointer(context, target, LINK_POINTER);
   const withoutLinks = prose.replace(LINK_PATTERN, "").replace(REFERENCE_LINK_PATTERN, "");
-  for (const target of importsIn(withoutLinks)) checkPointer(errors, projectDirectory, filePath, target, "import");
-  for (const target of documentationMentions(text)) checkPointer(errors, projectDirectory, filePath, target, "mention");
+  for (const target of importsIn(withoutLinks)) checkPointer(context, target, IMPORT_POINTER);
+  for (const target of documentationMentions(text)) checkPointer(context, target, MENTION_POINTER);
 }
 
-function stripFences(text) {
-  return text.replace(FENCE_PATTERN, "");
+function stripCodeBlocks(text) {
+  return text.replace(FENCED_CODE_PATTERN, "").replace(INDENTED_CODE_PATTERN, "");
 }
 
-const FENCE_PATTERN = /```[\s\S]*?```/g;
+const FENCED_CODE_PATTERN = /^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\2[^\n]*(?:\n|$)/gm;
+
+const INDENTED_CODE_PATTERN = /^(?: {4}|\t)[^\n]*(?:\n|$)/gm;
 
 const INLINE_CODE_PATTERN = /`([^`\n]*)`/g;
 
@@ -108,14 +112,18 @@ const LINK_PATTERN = /!?\[[^\]]*\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
 
 const REFERENCE_LINK_PATTERN = /^\s*\[[^\]]+\]:\s*(\S+)/gm;
 
-function checkPointer(errors, projectDirectory, filePath, target, kind) {
+function checkPointer(context, target, kind) {
   if (skipTarget(target)) return;
-  const clean = cleanTarget(target);
-  if (clean === "") return;
-  const candidates = targetCandidates(projectDirectory, filePath, clean, kind);
-  const found = candidates.some((candidate) => pathType(candidate) || isGitIgnored(projectDirectory, candidate));
+  const pathTarget = cleanTarget(target);
+  if (pathTarget === "") return;
+  const candidates = kind.candidates(context, pathTarget);
+  const found = candidates.some(
+    (candidate) => pathInfo(candidate) || isGitIgnored(context.projectDirectory, candidate),
+  );
   if (found) return;
-  errors.push(`${relative(projectDirectory, filePath)}: ${kind} "${target}" does not point to an existing file.`);
+  context.errors.push(
+    `${relative(context.projectDirectory, context.filePath)}: ${kind.name} "${target}" does not point to an existing file.`,
+  );
 }
 
 function skipTarget(target) {
@@ -134,29 +142,42 @@ function cleanTarget(target) {
   }
 }
 
-function targetCandidates(projectDirectory, filePath, target, kind) {
-  if (isAbsolute(target)) return [target];
-  if (kind === "link") return [resolve(dirname(filePath), target)];
-  if (kind === "mention") return [resolve(projectDirectory, target)];
-  return [...new Set([resolve(dirname(filePath), target), resolve(projectDirectory, target)])];
-}
-
-function pathType(path) {
-  try {
-    const stats = statSync(path);
-    if (stats.isFile()) return "file";
-    if (stats.isDirectory()) return "directory";
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function isGitIgnored(projectDirectory, path) {
-  const local = relative(projectDirectory, path);
-  if (local.startsWith("..") || isAbsolute(local)) return false;
-  const run = spawnSync("git", ["check-ignore", "--quiet", "--", local], { cwd: projectDirectory });
-  return run.status === 0;
+  const repositoryPath = relative(projectDirectory, path);
+  if (repositoryPath.startsWith("..") || isAbsolute(repositoryPath)) return false;
+  const gitCheck = spawnSync("git", ["check-ignore", "--quiet", "--", repositoryPath], { cwd: projectDirectory });
+  if (gitCheck.status === 0) return true;
+  if (gitCheck.status === 1) return false;
+  return isListedInIgnoreFile(projectDirectory, repositoryPath);
+}
+
+function isListedInIgnoreFile(projectDirectory, repositoryPath) {
+  const ignoreFile = join(projectDirectory, ".gitignore");
+  if (!pathInfo(ignoreFile)?.isFile()) return false;
+  return readFileSync(ignoreFile, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#") && !line.startsWith("!"))
+    .some((pattern) => ignorePatternMatches(pattern, repositoryPath));
+}
+
+function ignorePatternMatches(pattern, repositoryPath) {
+  const cleanedPattern = pattern.replace(/^\/+|\/+$/g, "");
+  if (cleanedPattern === "") return false;
+  const escapedPattern = cleanedPattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+  return new RegExp(`(?:^|/)${escapedPattern}(?:/|$)`).test(repositoryPath);
+}
+
+const LINK_POINTER = { name: "link", candidates: linkCandidates };
+
+function linkCandidates(context, target) {
+  return [resolve(dirname(context.filePath), target)];
+}
+
+const IMPORT_POINTER = { name: "import", candidates: importCandidates };
+
+function importCandidates(context, target) {
+  return [...new Set([resolve(dirname(context.filePath), target), resolve(context.projectDirectory, target)])];
 }
 
 function documentationMentions(text) {
@@ -166,5 +187,11 @@ function documentationMentions(text) {
 }
 
 const DOCS_MENTION_PATTERN = /^\.?\/?docs\/[\w./-]+\.md$/;
+
+const MENTION_POINTER = { name: "mention", candidates: mentionCandidates };
+
+function mentionCandidates(context, target) {
+  return [resolve(context.projectDirectory, target)];
+}
 
 export { checkAgentInstructions };

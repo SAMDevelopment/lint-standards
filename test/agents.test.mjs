@@ -24,31 +24,44 @@ test("a project with valid instruction files and pointers passes", () => {
   assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
-test("fails when a required file is missing", () => {
-  const noAgents = createAgentProject({ claude: "missing" });
-  assert.ok(errorsFor(noAgents).some((error) => error.includes("AGENTS.md")));
-  const noClaude = createAgentProject({ agents: "# Instructions\n", claude: "missing" });
-  assert.ok(errorsFor(noClaude).some((error) => error.includes("CLAUDE.md")));
+test("fails when AGENTS.md is missing", () => {
+  const directory = createAgentProject({ claude: "link" });
+  assert.deepEqual(checkAgentInstructions(directory), ["AGENTS.md is missing."]);
+});
+
+test("fails when CLAUDE.md is missing", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n", claude: "missing" });
+  assert.deepEqual(checkAgentInstructions(directory), ["CLAUDE.md is missing."]);
 });
 
 test("fails when CLAUDE.md is not a link", () => {
   const directory = createAgentProject({ agents: "# Instructions\n", claude: "file" });
-  assert.ok(errorsFor(directory).some((error) => error.includes("CLAUDE.md must be a symbolic link")));
+  assert.deepEqual(checkAgentInstructions(directory), ["CLAUDE.md must be a symbolic link to AGENTS.md."]);
 });
 
 test("fails when CLAUDE.md links to another file", () => {
   const directory = createAgentProject({ agents: "# Instructions\n", claude: "other.md" });
-  assert.ok(errorsFor(directory).some((error) => error.includes("CLAUDE.md must point to AGENTS.md")));
+  assert.deepEqual(checkAgentInstructions(directory), ["CLAUDE.md must point to AGENTS.md."]);
 });
 
-test("fails when AGENTS.md imports itself", () => {
+test("fails when AGENTS.md imports itself through AGENTS.md", () => {
   const directory = createAgentProject({ agents: "# Instructions\n\n@AGENTS.md\n" });
-  assert.ok(errorsFor(directory).some((error) => error.includes("imports itself")));
+  assert.deepEqual(checkAgentInstructions(directory), ["AGENTS.md imports itself with @AGENTS.md."]);
+});
+
+test("names the CLAUDE.md link when AGENTS.md imports itself through it", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n\n@CLAUDE.md\n" });
+  assert.deepEqual(checkAgentInstructions(directory), ["AGENTS.md imports itself with @CLAUDE.md."]);
+});
+
+test("reports a repeated self-import once", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n\n@AGENTS.md\n\n@AGENTS.md\n" });
+  assert.deepEqual(checkAgentInstructions(directory), ["AGENTS.md imports itself with @AGENTS.md."]);
 });
 
 test("fails when an import is missing", () => {
   const directory = createAgentProject({ agents: "# Instructions\n\nUse @docs/agents/missing.md.\n" });
-  assert.ok(errorsFor(directory).some((error) => error.includes("missing.md")));
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("missing.md")));
 });
 
 test("fails when a Markdown pointer in docs/agents is broken", () => {
@@ -57,13 +70,36 @@ test("fails when a Markdown pointer in docs/agents is broken", () => {
     documents: { "docs/agents/guide.md": "See [the missing page](../missing.md).\n" },
   });
   assert.ok(
-    errorsFor(directory).some((error) => error.includes("docs/agents/guide.md") && error.includes("../missing.md")),
+    checkAgentInstructions(directory).some(
+      (error) => error.includes("docs/agents/guide.md") && error.includes("../missing.md"),
+    ),
   );
 });
 
 test("fails when a backtick docs pointer is broken", () => {
   const directory = createAgentProject({ agents: "# Instructions\n\nRead `docs/agents/missing.md`.\n" });
-  assert.ok(errorsFor(directory).some((error) => error.includes("docs/agents/missing.md")));
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("docs/agents/missing.md")));
+});
+
+test("does not report scoped package names in prose", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\nInstall @scope/pkg and @types/node.\n",
+  });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
+test("does not report links inside tilde fences", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\n~~~\n[missing](missing.md)\n~~~\n",
+  });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
+test("does not report links inside indented code blocks", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\n    [missing](missing.md)\n",
+  });
+  assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
 test("does not report a Git-ignored pointer target", () => {
@@ -74,6 +110,37 @@ test("does not report a Git-ignored pointer target", () => {
   assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
+test("does not report a Git-ignored target outside a Git repository", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\nSee [generated](docs/generated/secret.md) and @docs/generated/other.md.\n",
+    gitIgnore: "docs/generated/\n",
+    gitRepository: false,
+  });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
+test("still reports a missing target outside a Git repository when it is not ignored", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\nRead @docs/missing.md.\n",
+    gitIgnore: "coverage/\n",
+    gitRepository: false,
+  });
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("docs/missing.md")));
+});
+
+test("only checks Markdown files under docs/agents", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n",
+    documents: { "docs/agents/notes.txt": "See [the missing page](../missing.md).\n" },
+  });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
+test("does not check absolute-path imports", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n\nUse @/missing/file.md.\n" });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
 test("the command exits non-zero with a useful message", () => {
   const directory = createAgentProject({ agents: "# Instructions\n", claude: "missing" });
   const run = spawnSync(process.execPath, [commandPath], { cwd: directory, encoding: "utf8" });
@@ -81,12 +148,18 @@ test("the command exits non-zero with a useful message", () => {
   assert.ok(run.stderr.includes("CLAUDE.md"));
 });
 
-function createAgentProject({ agents, claude = "link", documents = {}, gitIgnore } = {}) {
+function createAgentProject({
+  agents,
+  claude = "link",
+  documents = {},
+  gitIgnore,
+  gitRepository = true,
+} = {}) {
   const directory = mkdtempSync(join(tmpdir(), "lint-standards-agents-"));
   if (agents !== undefined) writeFileSync(join(directory, "AGENTS.md"), agents);
   if (claude === "link") symlinkSync("AGENTS.md", join(directory, "CLAUDE.md"));
   if (claude === "file") writeFileSync(join(directory, "CLAUDE.md"), agents ?? "");
-  if (claude === "other" || claude === "other.md") {
+  if (claude === "other.md") {
     writeFileSync(join(directory, "other.md"), "# Other\n");
     symlinkSync("other.md", join(directory, "CLAUDE.md"));
   }
@@ -96,13 +169,9 @@ function createAgentProject({ agents, claude = "link", documents = {}, gitIgnore
   }
   if (gitIgnore) {
     writeFileSync(join(directory, ".gitignore"), gitIgnore);
-    spawnSync("git", ["init", "--quiet"], { cwd: directory });
+    if (gitRepository) spawnSync("git", ["init", "--quiet"], { cwd: directory });
   }
   return directory;
-}
-
-function errorsFor(directory) {
-  return checkAgentInstructions(directory);
 }
 
 const commandPath = join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "agents", "cli.mjs");

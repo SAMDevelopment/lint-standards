@@ -19,8 +19,8 @@
   ],
   "scripts": {
     "check:agents": "node src/agents/cli.mjs",
-    "knip": "knip",
-    "lint": "eslint src test",
+    "knip": "knip --no-config-hints",
+    "lint": "eslint src test && npm run check:agents && npm run knip",
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "dependencies": {
