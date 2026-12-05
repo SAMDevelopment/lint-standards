@@ -141,7 +141,7 @@ The command checks that:
 - `AGENTS.md` does not import itself with `@AGENTS.md` or `@CLAUDE.md`.
 - Markdown links, `@` imports and backtick mentions of `docs/….md` files in `AGENTS.md` and `docs/agents/` point to existing files.
 
-Git-ignored targets are skipped. Folders, source file names and top-level files mentioned without a link are not checked. Only `.md` files under `docs/agents/` are scanned. The command exits non-zero with a message when a check fails.
+`@` imports are checked only when they point at `.md` files, so `@docs/x.txt` is not checked. Git-ignored targets are skipped inside a Git repository; outside one, targets are checked as if they were not ignored. Folders, source file names and top-level files mentioned without a link are not checked. Only `.md` files under `docs/agents/` are scanned. The command exits non-zero with a message when a check fails.
 
 ## In your lint command
 

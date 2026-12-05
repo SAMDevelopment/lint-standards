@@ -59,6 +59,16 @@ test("reports a repeated self-import once", () => {
   assert.deepEqual(checkAgentInstructions(directory), ["AGENTS.md imports itself with @AGENTS.md."]);
 });
 
+test("does not treat an inline-code example of @AGENTS.md as a self-import", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n\nWrite `@AGENTS.md` to link the file.\n" });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
+test("does not treat a fenced example of @AGENTS.md as a self-import", () => {
+  const directory = createAgentProject({ agents: "# Instructions\n\n```\n@AGENTS.md\n```\n" });
+  assert.deepEqual(checkAgentInstructions(directory), []);
+});
+
 test("fails when an import is missing", () => {
   const directory = createAgentProject({ agents: "# Instructions\n\nUse @docs/agents/missing.md.\n" });
   assert.ok(checkAgentInstructions(directory).some((error) => error.includes("missing.md")));
@@ -102,6 +112,27 @@ test("does not report links inside indented code blocks", () => {
   assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
+test("reports a broken pointer in a list continuation", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\n- item\n    continuation [missing](missing.md)\n",
+  });
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("missing.md")));
+});
+
+test("reports a broken pointer in a list continuation after a blank line", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\n- item\n\n    continuation [missing](missing.md)\n",
+  });
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("missing.md")));
+});
+
+test("reports a broken pointer in a nested list item", () => {
+  const directory = createAgentProject({
+    agents: "# Instructions\n\n- item\n    - nested [missing](missing.md)\n",
+  });
+  assert.ok(checkAgentInstructions(directory).some((error) => error.includes("missing.md")));
+});
+
 test("does not report a Git-ignored pointer target", () => {
   const directory = createAgentProject({
     agents: "# Instructions\n\nSee [generated](docs/generated/secret.md) and @docs/generated/other.md.\n",
@@ -110,13 +141,15 @@ test("does not report a Git-ignored pointer target", () => {
   assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
-test("does not report a Git-ignored target outside a Git repository", () => {
+test("treats targets as not ignored outside a Git repository", () => {
   const directory = createAgentProject({
     agents: "# Instructions\n\nSee [generated](docs/generated/secret.md) and @docs/generated/other.md.\n",
     gitIgnore: "docs/generated/\n",
     gitRepository: false,
   });
-  assert.deepEqual(checkAgentInstructions(directory), []);
+  const errors = checkAgentInstructions(directory);
+  assert.ok(errors.some((error) => error.includes("docs/generated/secret.md")));
+  assert.ok(errors.some((error) => error.includes("docs/generated/other.md")));
 });
 
 test("still reports a missing target outside a Git repository when it is not ignored", () => {

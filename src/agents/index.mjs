@@ -44,15 +44,94 @@ function checkClaudeLink(errors, agentsPath, claudePath) {
 }
 
 function checkSelfImport(errors, agentsPath) {
+  const text = stripCodeBlocks(readFileSync(agentsPath, "utf8")).replace(INLINE_CODE_PATTERN, "");
   const reported = new Set();
-  for (const target of importsIn(readFileSync(agentsPath, "utf8"))) {
+  for (const target of importsIn(text)) {
     if (!isSelfImport(target)) continue;
-    const name = target.replace(/^\.\//, "");
+    const name = withoutDotSlash(target);
     if (reported.has(name)) continue;
     reported.add(name);
     errors.push(`AGENTS.md imports itself with @${name}.`);
   }
 }
+
+function stripCodeBlocks(text) {
+  const lines = text.split("\n");
+  const kept = [];
+  let inList = false;
+  let index = 0;
+  while (index < lines.length) {
+    const fence = openingFence(lines[index]);
+    if (fence) {
+      const closing = closingFence(lines, index + 1, fence);
+      if (closing !== -1) {
+        index = blankOut(kept, index, closing);
+        continue;
+      }
+    }
+    if (canStartIndentedCode(lines, index, inList)) {
+      index = blankOut(kept, index, endOfIndentedCode(lines, index));
+      continue;
+    }
+    inList = listContext(lines[index], inList);
+    kept.push(lines[index]);
+    index += 1;
+  }
+  return kept.join("\n");
+}
+
+function openingFence(line) {
+  const match = FENCE_PATTERN.exec(line);
+  if (!match) return undefined;
+  if (match[2].startsWith("`") && match[3].includes("`")) return undefined;
+  return { character: match[2][0], length: match[2].length };
+}
+
+const FENCE_PATTERN = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+
+function closingFence(lines, startIndex, fence) {
+  for (let index = startIndex; index < lines.length; index += 1) {
+    const match = CLOSING_FENCE_PATTERN.exec(lines[index]);
+    if (match && match[2][0] === fence.character && match[2].length >= fence.length) return index;
+  }
+  return -1;
+}
+
+const CLOSING_FENCE_PATTERN = /^( {0,3})(`+|~+)[ \t]*$/;
+
+function blankOut(kept, startIndex, endIndex) {
+  for (let index = startIndex; index <= endIndex; index += 1) kept.push("");
+  return endIndex + 1;
+}
+
+function canStartIndentedCode(lines, index, inList) {
+  return INDENTED_CODE_LINE_PATTERN.test(lines[index]) && !inList && previousLineIsBlank(lines, index);
+}
+
+const INDENTED_CODE_LINE_PATTERN = /^(?: {4}|\t)/;
+
+function previousLineIsBlank(lines, index) {
+  return index === 0 || lines[index - 1].trim() === "";
+}
+
+function endOfIndentedCode(lines, startIndex) {
+  let index = startIndex;
+  while (index < lines.length && (INDENTED_CODE_LINE_PATTERN.test(lines[index]) || lines[index].trim() === "")) {
+    index += 1;
+  }
+  return index - 1;
+}
+
+function listContext(line, inList) {
+  if (line.trim() === "") return inList;
+  if (LIST_ITEM_PATTERN.test(line)) return true;
+  if (/^\s/.test(line)) return inList;
+  return false;
+}
+
+const LIST_ITEM_PATTERN = /^ {0,3}(?:[-*+]|\d{1,9}[.)])\s+/;
+
+const INLINE_CODE_PATTERN = /`([^`\n]*)`/g;
 
 function importsIn(text) {
   return [...text.matchAll(IMPORT_PATTERN)]
@@ -63,10 +142,14 @@ function importsIn(text) {
 const IMPORT_PATTERN = /(?<![\w.])@((?:\.{1,2}\/)?[\w@./-]*\.md)\b/g;
 
 function isSelfImport(target) {
-  return SELF_TARGETS.includes(target.replace(/^\.\//, ""));
+  return SELF_TARGETS.includes(withoutDotSlash(target));
 }
 
 const SELF_TARGETS = ["AGENTS.md", "CLAUDE.md"];
+
+function withoutDotSlash(target) {
+  return target.replace(/^\.\//, "");
+}
 
 function pointerFiles(projectDirectory, agentsPath) {
   return [agentsPath, ...filesUnder(join(projectDirectory, "docs", "agents"))];
@@ -90,16 +173,6 @@ function checkPointers(context) {
   for (const target of importsIn(withoutLinks)) checkPointer(context, target, IMPORT_POINTER);
   for (const target of documentationMentions(text)) checkPointer(context, target, MENTION_POINTER);
 }
-
-function stripCodeBlocks(text) {
-  return text.replace(FENCED_CODE_PATTERN, "").replace(INDENTED_CODE_PATTERN, "");
-}
-
-const FENCED_CODE_PATTERN = /^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\2[^\n]*(?:\n|$)/gm;
-
-const INDENTED_CODE_PATTERN = /^(?: {4}|\t)[^\n]*(?:\n|$)/gm;
-
-const INLINE_CODE_PATTERN = /`([^`\n]*)`/g;
 
 function markdownLinks(text) {
   return [
@@ -146,26 +219,7 @@ function isGitIgnored(projectDirectory, path) {
   const repositoryPath = relative(projectDirectory, path);
   if (repositoryPath.startsWith("..") || isAbsolute(repositoryPath)) return false;
   const gitCheck = spawnSync("git", ["check-ignore", "--quiet", "--", repositoryPath], { cwd: projectDirectory });
-  if (gitCheck.status === 0) return true;
-  if (gitCheck.status === 1) return false;
-  return isListedInIgnoreFile(projectDirectory, repositoryPath);
-}
-
-function isListedInIgnoreFile(projectDirectory, repositoryPath) {
-  const ignoreFile = join(projectDirectory, ".gitignore");
-  if (!pathInfo(ignoreFile)?.isFile()) return false;
-  return readFileSync(ignoreFile, "utf8")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !line.startsWith("#") && !line.startsWith("!"))
-    .some((pattern) => ignorePatternMatches(pattern, repositoryPath));
-}
-
-function ignorePatternMatches(pattern, repositoryPath) {
-  const cleanedPattern = pattern.replace(/^\/+|\/+$/g, "");
-  if (cleanedPattern === "") return false;
-  const escapedPattern = cleanedPattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
-  return new RegExp(`(?:^|/)${escapedPattern}(?:/|$)`).test(repositoryPath);
+  return gitCheck.status === 0;
 }
 
 const LINK_POINTER = { name: "link", candidates: linkCandidates };
