@@ -105,6 +105,15 @@ test("does not report links inside tilde fences", () => {
   assert.deepEqual(checkAgentInstructions(directory), []);
 });
 
+test("handles CRLF fences but still reports a real CRLF link", () => {
+  const fenced = createAgentProject({
+    agents: "# Instructions\r\n\r\n```\r\n[missing](missing.md)\r\n@AGENTS.md\r\n```\r\n",
+  });
+  assert.deepEqual(checkAgentInstructions(fenced), []);
+  const linked = createAgentProject({ agents: "# Instructions\r\n\r\n[missing](missing.md)\r\n" });
+  assert.ok(checkAgentInstructions(linked).some((error) => error.includes("missing.md")));
+});
+
 test("does not report links inside indented code blocks", () => {
   const directory = createAgentProject({
     agents: "# Instructions\n\n    [missing](missing.md)\n",

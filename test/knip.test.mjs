@@ -37,6 +37,7 @@ test("a consumer without its own knip dependency reports unused code, a file and
     assert.ok(names.includes(name), `${name} is reported`);
   }
   assert.ok(!names.includes("knip"));
+  assert.ok(!names.includes("src/ignored.js"));
 });
 
 test("a consumer without its own knip dependency passes when it has no unused code", () => {

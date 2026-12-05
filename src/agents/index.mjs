@@ -44,9 +44,8 @@ function checkClaudeLink(errors, agentsPath, claudePath) {
 }
 
 function checkSelfImport(errors, agentsPath) {
-  const text = stripCodeBlocks(readFileSync(agentsPath, "utf8")).replace(INLINE_CODE_PATTERN, "");
   const reported = new Set();
-  for (const target of importsIn(text)) {
+  for (const target of importsIn(pointerText(agentsPath))) {
     if (!isSelfImport(target)) continue;
     const name = withoutDotSlash(target);
     if (reported.has(name)) continue;
@@ -55,8 +54,30 @@ function checkSelfImport(errors, agentsPath) {
   }
 }
 
+function importsIn(text) {
+  return [...text.matchAll(IMPORT_PATTERN)]
+    .map((match) => match[1].replace(/[.,;:!?]+$/, ""))
+    .filter((target) => !isAbsolute(target));
+}
+
+const IMPORT_PATTERN = /(?<![\w.])@((?:\.{1,2}\/)?[\w@./-]*\.md)\b/g;
+
+function pointerText(filePath) {
+  return withoutInlineCode(agentText(filePath));
+}
+
+function withoutInlineCode(text) {
+  return text.replace(INLINE_CODE_PATTERN, "");
+}
+
+const INLINE_CODE_PATTERN = /`([^`\n]*)`/g;
+
+function agentText(filePath) {
+  return stripCodeBlocks(readFileSync(filePath, "utf8"));
+}
+
 function stripCodeBlocks(text) {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const kept = [];
   let inList = false;
   let index = 0;
@@ -65,15 +86,15 @@ function stripCodeBlocks(text) {
     if (fence) {
       const closing = closingFence(lines, index + 1, fence);
       if (closing !== -1) {
-        index = blankOut(kept, index, closing);
+        index = blankOutRange(kept, index, closing);
         continue;
       }
     }
     if (canStartIndentedCode(lines, index, inList)) {
-      index = blankOut(kept, index, endOfIndentedCode(lines, index));
+      index = blankOutRange(kept, index, endOfIndentedCode(lines, index));
       continue;
     }
-    inList = listContext(lines[index], inList);
+    inList = nextListState(lines[index], inList);
     kept.push(lines[index]);
     index += 1;
   }
@@ -99,7 +120,7 @@ function closingFence(lines, startIndex, fence) {
 
 const CLOSING_FENCE_PATTERN = /^( {0,3})(`+|~+)[ \t]*$/;
 
-function blankOut(kept, startIndex, endIndex) {
+function blankOutRange(kept, startIndex, endIndex) {
   for (let index = startIndex; index <= endIndex; index += 1) kept.push("");
   return endIndex + 1;
 }
@@ -111,35 +132,29 @@ function canStartIndentedCode(lines, index, inList) {
 const INDENTED_CODE_LINE_PATTERN = /^(?: {4}|\t)/;
 
 function previousLineIsBlank(lines, index) {
-  return index === 0 || lines[index - 1].trim() === "";
+  return index === 0 || isBlank(lines[index - 1]);
+}
+
+function isBlank(line) {
+  return line.trim() === "";
 }
 
 function endOfIndentedCode(lines, startIndex) {
   let index = startIndex;
-  while (index < lines.length && (INDENTED_CODE_LINE_PATTERN.test(lines[index]) || lines[index].trim() === "")) {
+  while (index < lines.length && (INDENTED_CODE_LINE_PATTERN.test(lines[index]) || isBlank(lines[index]))) {
     index += 1;
   }
   return index - 1;
 }
 
-function listContext(line, inList) {
-  if (line.trim() === "") return inList;
+function nextListState(line, inList) {
+  if (isBlank(line)) return inList;
   if (LIST_ITEM_PATTERN.test(line)) return true;
   if (/^\s/.test(line)) return inList;
   return false;
 }
 
 const LIST_ITEM_PATTERN = /^ {0,3}(?:[-*+]|\d{1,9}[.)])\s+/;
-
-const INLINE_CODE_PATTERN = /`([^`\n]*)`/g;
-
-function importsIn(text) {
-  return [...text.matchAll(IMPORT_PATTERN)]
-    .map((match) => match[1].replace(/[.,;:!?]+$/, ""))
-    .filter((target) => !isAbsolute(target));
-}
-
-const IMPORT_PATTERN = /(?<![\w.])@((?:\.{1,2}\/)?[\w@./-]*\.md)\b/g;
 
 function isSelfImport(target) {
   return SELF_TARGETS.includes(withoutDotSlash(target));
@@ -166,8 +181,8 @@ function filesUnder(directory) {
 }
 
 function checkPointers(context) {
-  const text = stripCodeBlocks(readFileSync(context.filePath, "utf8"));
-  const prose = text.replace(INLINE_CODE_PATTERN, "");
+  const text = agentText(context.filePath);
+  const prose = withoutInlineCode(text);
   for (const target of markdownLinks(prose)) checkPointer(context, target, LINK_POINTER);
   const withoutLinks = prose.replace(LINK_PATTERN, "").replace(REFERENCE_LINK_PATTERN, "");
   for (const target of importsIn(withoutLinks)) checkPointer(context, target, IMPORT_POINTER);
