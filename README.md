@@ -117,15 +117,17 @@ Test files may not call `toLocaleDateString`, `toLocaleTimeString` or `toLocaleS
 
 `unsafeAny` turns on the five rules that report `any` values arriving from libraries or parsed replies and used unchecked: `@typescript-eslint/no-unsafe-argument`, `no-unsafe-assignment`, `no-unsafe-call`, `no-unsafe-member-access` and `no-unsafe-return`.
 
-They need type information and are off by default. They apply to production TypeScript only; test files are exempt like the type assertion rules. Turn on type-aware linting before the factory:
+They need type information. The factory does not enable them unless you pass `unsafeAny`, and they apply to production TypeScript only; test files are exempt like the type assertion rules. Turn on type-aware linting before the factory:
 
 ```js
 export default [
-  ...tseslint.configs.recommendedTypeChecked,
+  ...tseslint.configs.recommended,
   { languageOptions: { parserOptions: { projectService: true } } },
   ...createConfig({ unsafeAny: true }),
 ];
 ```
+
+`tseslint.configs.recommendedTypeChecked` already turns these five rules on for every file. If you use it, `unsafeAny` still limits them to production code by switching them off in test files.
 
 Pass `{ ignores: [...] }` instead of `true` to leave out files the TypeScript project does not cover, such as generated code:
 
@@ -133,7 +135,7 @@ Pass `{ ignores: [...] }` instead of `true` to leave out files the TypeScript pr
 createConfig({ unsafeAny: { ignores: ["src/generated/**"] } });
 ```
 
-Type checking these rules costs memory. Measure it before turning them on with `tsc --generateTrace trace`, which writes a trace of the types that take the most time and memory, and fix expensive types first. In a trial, swapping one library for a newer version whose types were cheaper took a project from 2.5 GB to 0.8 GB. A machine with little memory can leave these rules to CI.
+Type checking these rules costs memory. Measure it before turning them on with `tsc --noEmit --extendedDiagnostics` (the "Memory used" line), and find expensive types with `tsc --generateTrace <dir>`, optionally analysed with `npx @typescript/analyze-trace <dir>`. Fix expensive types first. In a trial, swapping one library for a newer version whose types were cheaper took a project from 2.5 GB to 0.8 GB. A machine with little memory can leave these rules to CI.
 
 ## knip
 

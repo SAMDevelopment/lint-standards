@@ -63,16 +63,28 @@ function unsafeAnyRules(unsafeAny, testFiles) {
       files: TYPESCRIPT_FILES,
       ignores: [...testFiles, ...(unsafeAny.ignores ?? [])],
       plugins: { "@typescript-eslint": tseslint.plugin },
-      rules: {
-        "@typescript-eslint/no-unsafe-argument": "error",
-        "@typescript-eslint/no-unsafe-assignment": "error",
-        "@typescript-eslint/no-unsafe-call": "error",
-        "@typescript-eslint/no-unsafe-member-access": "error",
-        "@typescript-eslint/no-unsafe-return": "error",
-      },
+      rules: UNSAFE_ANY_ON,
+    },
+    {
+      name: "lint-standards/unsafe-any-tests-off",
+      files: testFiles,
+      plugins: { "@typescript-eslint": tseslint.plugin },
+      rules: UNSAFE_ANY_OFF,
     },
   ];
 }
+
+const UNSAFE_ANY_RULES = [
+  "@typescript-eslint/no-unsafe-argument",
+  "@typescript-eslint/no-unsafe-assignment",
+  "@typescript-eslint/no-unsafe-call",
+  "@typescript-eslint/no-unsafe-member-access",
+  "@typescript-eslint/no-unsafe-return",
+];
+
+const UNSAFE_ANY_ON = Object.fromEntries(UNSAFE_ANY_RULES.map((ruleId) => [ruleId, "error"]));
+
+const UNSAFE_ANY_OFF = Object.fromEntries(UNSAFE_ANY_RULES.map((ruleId) => [ruleId, "off"]));
 
 function environmentOnlyInConfig(configFiles) {
   return {
