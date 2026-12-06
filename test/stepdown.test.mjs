@@ -635,3 +635,27 @@ test("stepdown keeps a constant above the subject when a callback passed by name
   const result = await lint("src/order.mjs", code);
   assert.ok(!result.messages.some((message) => message.message.startsWith("Declare `LIMIT` below")), JSON.stringify(result.messages));
 });
+
+for (const [name, filePath, code] of [
+  [
+    "a let initialized to null",
+    "src/run.mjs",
+    "function unused() {}\n\nlet port = null;\n\nport = 1;\n\nconst shown = port.toFixed();\n\nconsole.log(shown, unused);\n",
+  ],
+  [
+    "a write to a global",
+    "src/run.mjs",
+    "function unused() {}\n\nglobalThis.flag = 1;\n\nconst port = globalThis.flag.toFixed();\n\nconsole.log(port, unused);\n",
+  ],
+  [
+    "a write inside an initializer",
+    "src/order.mjs",
+    "let count = null;\n\nconst first = (count = 1);\n\nconst order = count.toFixed();\n\nexport { count, first, order };\n",
+  ],
+]) {
+  test(`stepdown fix keeps a write before its load-time read: ${name}`, async () => {
+    assert.equal(loads(code), "ok");
+    const { output } = await lint(filePath, code, { fix: true });
+    assert.equal(loads(output ?? code), "ok");
+  });
+}

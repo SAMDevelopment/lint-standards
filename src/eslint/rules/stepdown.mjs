@@ -93,7 +93,16 @@ function buildModel(sourceCode, program, isTestFile, options, filename) {
   }
   for (const uses of usesByUser.values()) uses.sort((left, right) => left.position - right.position);
 
-  const model = { sourceCode, items, usesByUser, isTestFile, options, filename, execution };
+  const model = {
+    sourceCode,
+    items,
+    usesByUser,
+    isTestFile,
+    options,
+    filename,
+    execution,
+    ambient: ambientAccesses(sourceCode, items),
+  };
   model.subject = findSubject(model);
   return model;
 }
@@ -785,6 +794,62 @@ function isMutationReference(reference) {
   return grandparent?.type === "UnaryExpression" && grandparent.operator === "delete";
 }
 
+function ambientAccesses(sourceCode, items) {
+  const declared = new Set(items.flatMap((item) => item.variables));
+  const reads = new Map(items.map((item) => [item, new Set()]));
+  const writes = new Map(items.map((item) => [item, new Set()]));
+  const references = sourceCode.scopeManager.scopes.flatMap((scope) => scope.references);
+  for (const reference of references) {
+    if (!isAmbientReference(reference, declared)) continue;
+    const item = itemAt(items, reference.identifier.range[0]);
+    if (!item) continue;
+    const keys = ambientKeys(reference.identifier);
+    keys.forEach((key) => reads.get(item).add(key));
+    if (isAmbientWrite(reference)) keys.forEach((key) => writes.get(item).add(key));
+  }
+  return { reads, writes };
+}
+
+function isAmbientReference(reference, declared) {
+  if (isTypeOnlyReference(reference)) return false;
+  const variable = reference.resolved;
+  if (!variable) return true;
+  if (declared.has(variable)) return false;
+  return variable.scope.type === "global";
+}
+
+function itemAt(items, position) {
+  return items.find((item) => position >= item.start && position < item.end);
+}
+
+function ambientKeys(identifier) {
+  const keys = [identifier.name];
+  let node = identifier;
+  while (node.parent?.type === "MemberExpression" && node.parent.object === node) {
+    const property = memberPropertyName(node.parent);
+    if (property === undefined) break;
+    keys.push(`${keys.at(-1)}.${property}`);
+    node = node.parent;
+  }
+  return keys;
+}
+
+function memberPropertyName(member) {
+  if (!member.computed && member.property.type === "Identifier") return member.property.name;
+  if (member.computed && member.property.type === "Literal") return String(member.property.value);
+  return undefined;
+}
+
+function isAmbientWrite(reference) {
+  if (reference.isWrite()) return true;
+  let node = reference.identifier;
+  while (node.parent?.type === "MemberExpression" && node.parent.object === node) node = node.parent;
+  const parent = node.parent;
+  if (parent?.type === "AssignmentExpression" && parent.left === node) return true;
+  if (parent?.type === "UpdateExpression") return true;
+  return parent?.type === "UnaryExpression" && parent.operator === "delete";
+}
+
 function findSubject(model) {
   if (model.isTestFile) {
     return model.items.find(
@@ -1083,10 +1148,15 @@ function keepsExecutedOrder(model, order) {
   const executed = model.items.filter(isExecutedItem);
   const reads = new Map(executed.map((item) => [item, executedTargets(model, item)]));
   const writes = new Map(executed.map((item) => [item, executedMutations(model, item)]));
+  const ambientReads = new Map(executed.map((item) => [item, ambientReadKeys(model, item)]));
+  const ambientWrites = new Map(executed.map((item) => [item, ambientWriteKeys(model, item)]));
   return executed.every((left, leftIndex) =>
     executed.slice(leftIndex + 1).every((right) => {
       const shared =
-        sharesWrite(left, right) || sharesWrite(right, left);
+        sharesWrite(left, right) ||
+        sharesWrite(right, left) ||
+        sharesAmbientWrite(left, right) ||
+        sharesAmbientWrite(right, left);
       if (!shared) return true;
       return original.get(left) < original.get(right) === positions.get(left) < positions.get(right);
     }),
@@ -1096,6 +1166,10 @@ function keepsExecutedOrder(model, order) {
     return [...writes.get(writer)].some(
       (target) => isMutableValue(target) && reads.get(reader).has(target),
     );
+  }
+
+  function sharesAmbientWrite(writer, reader) {
+    return [...ambientWrites.get(writer)].some((key) => ambientReads.get(reader).has(key));
   }
 }
 
@@ -1133,12 +1207,46 @@ function executedMutations(model, item) {
   return found;
 }
 
+function ambientReadKeys(model, item) {
+  const found = new Set();
+  const seen = new Set([item]);
+  const pending = [item];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    model.ambient.reads.get(current).forEach((key) => found.add(key));
+    for (const use of model.usesByUser.get(current)) {
+      if (!use.possible || !isCallable(use.target, model) || seen.has(use.target)) continue;
+      seen.add(use.target);
+      pending.push(use.target);
+    }
+  }
+  return found;
+}
+
+function ambientWriteKeys(model, item) {
+  const found = new Set();
+  const seen = new Set([item]);
+  const queue = [item];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    model.ambient.writes.get(current).forEach((key) => found.add(key));
+    for (const use of model.usesByUser.get(current)) {
+      if (current === item && !use.possible) continue;
+      if (isCallable(use.target, model) && !seen.has(use.target)) {
+        seen.add(use.target);
+        queue.push(use.target);
+      }
+    }
+  }
+  return found;
+}
+
 function isMutableValue(item) {
   if (item.kind !== "decl") return false;
   const declaration = item.declaration;
   if (["ClassDeclaration", "TSEnumDeclaration"].includes(declaration.type)) return true;
   if (declaration.type !== "VariableDeclaration") return false;
-  return declaration.declarations.some((declarator) => isMutableInitializer(declarator.init));
+  return declaration.kind !== "const" || declaration.declarations.some((declarator) => isMutableInitializer(declarator.init));
 }
 
 function isMutableInitializer(init) {
