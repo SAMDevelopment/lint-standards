@@ -4,32 +4,38 @@ import tseslint from "typescript-eslint";
 import { lintProject } from "./support/lint.mjs";
 
 test("without the option no unsafe value is reported", async () => {
-  const report = await lintProject({ "src/a.ts": UNSAFE_CODE }, {});
+  const report = await lintProject({ "src/a.ts": UNSAFE_CODE });
   assert.deepEqual(unsafeIds(report, "src/a.ts"), []);
 });
 
 test("the option reports unsafe arguments, assignments, calls, member access and returns", async () => {
-  const report = await lintProject({ "src/a.ts": UNSAFE_CODE }, { unsafeAny: true });
+  const report = await lintProject({ "src/a.ts": UNSAFE_CODE }, { configOptions: { unsafeAny: true } });
   assert.deepEqual(unsafeIds(report, "src/a.ts"), UNSAFE_ANY_RULES);
 });
 
 test("test files stay exempt from the unsafe-any rules", async () => {
-  const report = await lintProject({ "src/a.ts": UNSAFE_CODE, "src/a.test.ts": UNSAFE_CODE }, { unsafeAny: true });
+  const report = await lintProject(
+    { "src/a.ts": UNSAFE_CODE, "src/a.test.ts": UNSAFE_CODE },
+    { configOptions: { unsafeAny: true } },
+  );
   assert.deepEqual(unsafeIds(report, "src/a.ts"), UNSAFE_ANY_RULES);
   assert.deepEqual(unsafeIds(report, "src/a.test.ts"), []);
 });
 
 test("test files stay exempt when a type-checked preset already enables the rules", async () => {
   const before = [...tseslint.configs.recommendedTypeChecked];
-  const report = await lintProject({ "src/a.ts": UNSAFE_CODE, "src/a.test.ts": UNSAFE_CODE }, { unsafeAny: true }, before);
+  const report = await lintProject(
+    { "src/a.ts": UNSAFE_CODE, "src/a.test.ts": UNSAFE_CODE },
+    { configOptions: { unsafeAny: true }, before },
+  );
   assert.deepEqual(unsafeIds(report, "src/a.ts"), UNSAFE_ANY_RULES);
   assert.deepEqual(unsafeIds(report, "src/a.test.ts"), []);
 });
 
 test("files outside the TypeScript project can be ignored", async () => {
   const files = { "src/a.ts": UNSAFE_CODE, "scripts/b.ts": UNSAFE_CODE };
-  await assert.rejects(lintProject(files, { unsafeAny: true }), /requires type information/);
-  const report = await lintProject(files, { unsafeAny: { ignores: ["scripts/**"] } });
+  await assert.rejects(lintProject(files, { configOptions: { unsafeAny: true } }), /requires type information/);
+  const report = await lintProject(files, { configOptions: { unsafeAny: { ignores: ["scripts/**"] } } });
   assert.deepEqual(unsafeIds(report, "src/a.ts"), UNSAFE_ANY_RULES);
   assert.deepEqual(unsafeIds(report, "scripts/b.ts"), []);
 });

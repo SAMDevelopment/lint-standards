@@ -20,8 +20,8 @@ function ids(result) {
   return result.messages.map((message) => message.ruleId ?? "PARSE");
 }
 
-async function lintProject(files, configOptions = {}, before = []) {
-  const directory = await mkdtemp(join(tmpdir(), "lint-standards-unsafe-any-"));
+async function lintProject(files, { configOptions = {}, before = [] } = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "lint-standards-project-"));
   try {
     await writeFile(join(directory, "tsconfig.json"), TSCONFIG);
     for (const [filePath, code] of Object.entries(files)) {

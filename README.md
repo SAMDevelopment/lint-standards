@@ -127,13 +127,19 @@ export default [
 ];
 ```
 
-`tseslint.configs.recommendedTypeChecked` already turns these five rules on for every file. If you use it, `unsafeAny` still limits them to production code by switching them off in test files.
+`tseslint.configs.recommendedTypeChecked` already turns these five rules on for every file. If you use it, `unsafeAny` still limits them to production code by switching them off in test files; it does not switch them off for `unsafeAny.ignores` files.
 
-Pass `{ ignores: [...] }` instead of `true` to leave out files the TypeScript project does not cover, such as generated code:
+`{ ignores: [...] }` is for projects that give type information to only some files. Scope the typed config to those files, then name the files outside it:
 
 ```js
-createConfig({ unsafeAny: { ignores: ["src/generated/**"] } });
+export default [
+  ...tseslint.configs.recommended,
+  { files: ["src/**/*.ts"], languageOptions: { parserOptions: { projectService: true } } },
+  ...createConfig({ unsafeAny: { ignores: ["scripts/**"] } }),
+];
 ```
+
+With an unscoped `projectService`, a file outside `tsconfig.json` must be added to it, to `allowDefaultProject`, or to ESLint's global `ignores`; `unsafeAny.ignores` alone does not give it type information.
 
 Type checking these rules costs memory. Measure it before turning them on with `tsc --noEmit --extendedDiagnostics` (the "Memory used" line), and find expensive types with `tsc --generateTrace <dir>`, optionally analysed with `npx @typescript/analyze-trace <dir>`. Fix expensive types first. In a trial, swapping one library for a newer version whose types were cheaper took a project from 2.5 GB to 0.8 GB. A machine with little memory can leave these rules to CI.
 
