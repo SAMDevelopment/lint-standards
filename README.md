@@ -12,7 +12,7 @@ There is no build step. Install it as a git dependency pinned to a tag.
 ## Install
 
 ```sh
-npm i -D github:SAMDevelopment/lint-standards#v1.4.0
+npm i -D github:SAMDevelopment/lint-standards#v1.5.0
 ```
 
 Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser, toml-eslint-parser and knip are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
@@ -101,7 +101,7 @@ These short forms stay as written because a framework or package API spells them
 
 Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
 
-The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
+The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. That includes writes to a `let` or `var` binding, or to a global value such as `globalThis.flag`: a read never moves above the write it depends on. Comments on their own line move with the declaration below them; a trailing comment stays on its declaration's line. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
 
 #### `lint-standards/no-comments`
 
