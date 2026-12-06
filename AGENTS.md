@@ -1,6 +1,6 @@
 # lint-standards
 
-Shared lint package (ESLint plugin and config, stylelint config) that other repos install as a git dependency pinned to a tag. See README.md for usage and the rule list.
+Shared lint package (ESLint plugin and config, stylelint config, knip config and agent-instruction check) that other repos install as a git dependency pinned to a tag. See README.md for usage and the rule list.
 
 - Keep the rule set small and documented in README.md. Do not add rules without tests.
 - Plain ESM, no build. `npm test` runs everything.
