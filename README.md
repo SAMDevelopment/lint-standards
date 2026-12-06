@@ -12,7 +12,7 @@ There is no build step. Install it as a git dependency pinned to a tag.
 ## Install
 
 ```sh
-npm i -D github:SAMDevelopment/lint-standards#v1.3.0
+npm i -D github:SAMDevelopment/lint-standards#v1.4.0
 ```
 
 Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser, toml-eslint-parser and knip are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
@@ -40,6 +40,7 @@ Options (all optional):
 | `testUtilsModule` | Import path of the wrapper, so eslint-plugin-testing-library recognises its exports. |
 | `testFiles` | Globs of test files. Default `**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}`. |
 | `stepdown` | Options for the `stepdown` rule (below). |
+| `unsafeAny` | Turn on the five unchecked-`any` rules for production TypeScript. `true`, or `{ ignores: [...] }` to leave out files. Off by default. |
 
 The package has no per-file exemption lists; `configFiles` and `testUtilsFiles` name where env access and testing-library imports belong.
 
@@ -63,6 +64,11 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 | `testing-library/prefer-user-event` | eslint-plugin-testing-library | userEvent instead of fireEvent. |
 | `lint-standards/stepdown` | this package | Stepdown order, below. Auto-fixable. |
 | `lint-standards/no-comments` | this package | No comments. |
+| `@typescript-eslint/no-unsafe-argument` | typescript-eslint | Opt-in with `unsafeAny`. No `any` passed where a typed value is expected. |
+| `@typescript-eslint/no-unsafe-assignment` | typescript-eslint | Opt-in with `unsafeAny`. No `any` assigned to a typed value. |
+| `@typescript-eslint/no-unsafe-call` | typescript-eslint | Opt-in with `unsafeAny`. No calling an `any` value. |
+| `@typescript-eslint/no-unsafe-member-access` | typescript-eslint | Opt-in with `unsafeAny`. No reading a member of an `any` value. |
+| `@typescript-eslint/no-unsafe-return` | typescript-eslint | Opt-in with `unsafeAny`. No returning an `any` value from a typed function. |
 
 #### Allowed short forms
 
@@ -106,6 +112,36 @@ YAML and TOML files are checked too. They also allow comments that tools read, i
 #### Test dates
 
 Test files may not call `toLocaleDateString`, `toLocaleTimeString` or `toLocaleString`; expected values are written out. A literal date in an expectation needs a fixed time zone and locale in the test setup, otherwise it depends on the machine running the test.
+
+### Unchecked `any` values
+
+`unsafeAny` turns on the five rules that report `any` values arriving from libraries or parsed replies and used unchecked: `@typescript-eslint/no-unsafe-argument`, `no-unsafe-assignment`, `no-unsafe-call`, `no-unsafe-member-access` and `no-unsafe-return`.
+
+They need type information. The factory does not enable them unless you pass `unsafeAny`, and they apply to production TypeScript only; test files are exempt like the type assertion rules. Turn on type-aware linting before the factory:
+
+```js
+export default [
+  ...tseslint.configs.recommended,
+  { languageOptions: { parserOptions: { projectService: true } } },
+  ...createConfig({ unsafeAny: true }),
+];
+```
+
+`tseslint.configs.recommendedTypeChecked` already turns these five rules on for every file. If you use it, `unsafeAny` still limits them to production code by switching them off in test files; it does not switch them off for `unsafeAny.ignores` files.
+
+`{ ignores: [...] }` is for projects that give type information to only some files. Scope the typed config to those files, then name the files outside it:
+
+```js
+export default [
+  ...tseslint.configs.recommended,
+  { files: ["src/**/*.ts"], languageOptions: { parserOptions: { projectService: true } } },
+  ...createConfig({ unsafeAny: { ignores: ["scripts/**"] } }),
+];
+```
+
+With an unscoped `projectService`, a file outside `tsconfig.json` must be added to it, to `allowDefaultProject`, or to ESLint's global `ignores`; `unsafeAny.ignores` alone does not give it type information.
+
+Type checking these rules costs memory. Measure it before turning them on with `tsc --noEmit --extendedDiagnostics` (the "Memory used" line), and find expensive types with `tsc --generateTrace <dir>`, optionally analysed with `npx @typescript/analyze-trace <dir>`. Fix expensive types first. In a trial, swapping one library for a newer version whose types were cheaper took a project from 2.5 GB to 0.8 GB. A machine with little memory can leave these rules to CI.
 
 ## knip
 

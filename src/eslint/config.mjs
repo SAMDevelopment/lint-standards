@@ -12,11 +12,13 @@ function createConfig(options = {}) {
     testUtilsModule: testUtilityModule,
     testFiles = DEFAULT_TEST_FILES,
     stepdown = {},
+    unsafeAny = false,
   } = options;
 
   return [
     typescriptParser(),
     productionTypeAssertions(testFiles),
+    ...unsafeAnyRules(unsafeAny, testFiles),
     environmentOnlyInConfig(configFiles),
     testingLibraryImportsOnlyInWrapper(testUtilityFiles),
     strictEquality(),
@@ -52,6 +54,37 @@ function productionTypeAssertions(testFiles) {
     },
   };
 }
+
+function unsafeAnyRules(unsafeAny, testFiles) {
+  if (!unsafeAny) return [];
+  return [
+    {
+      name: "lint-standards/unsafe-any",
+      files: TYPESCRIPT_FILES,
+      ignores: [...testFiles, ...(unsafeAny.ignores ?? [])],
+      plugins: { "@typescript-eslint": tseslint.plugin },
+      rules: UNSAFE_ANY_ON,
+    },
+    {
+      name: "lint-standards/unsafe-any-tests-off",
+      files: testFiles,
+      plugins: { "@typescript-eslint": tseslint.plugin },
+      rules: UNSAFE_ANY_OFF,
+    },
+  ];
+}
+
+const UNSAFE_ANY_RULES = [
+  "@typescript-eslint/no-unsafe-argument",
+  "@typescript-eslint/no-unsafe-assignment",
+  "@typescript-eslint/no-unsafe-call",
+  "@typescript-eslint/no-unsafe-member-access",
+  "@typescript-eslint/no-unsafe-return",
+];
+
+const UNSAFE_ANY_ON = Object.fromEntries(UNSAFE_ANY_RULES.map((ruleId) => [ruleId, "error"]));
+
+const UNSAFE_ANY_OFF = Object.fromEntries(UNSAFE_ANY_RULES.map((ruleId) => [ruleId, "off"]));
 
 function environmentOnlyInConfig(configFiles) {
   return {
