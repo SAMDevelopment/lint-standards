@@ -659,3 +659,16 @@ for (const [name, filePath, code] of [
     assert.equal(loads(output ?? code), "ok");
   });
 }
+
+test("stepdown fix keeps a trailing comment with its declaration", async () => {
+  const code =
+    "const FIRST = 1; // about FIRST\nconst SECOND = 2; // about SECOND\n\nfunction main() { return SECOND + FIRST; }\nexport { main };\n";
+  const { output } = await lint("src/main.mjs", code, {
+    fix: true,
+    after: [{ rules: { "lint-standards/no-comments": "off" } }],
+  });
+  assert.ok(output);
+  const fixed = output.split("\n");
+  assert.ok(fixed.includes("const FIRST = 1; // about FIRST"), output);
+  assert.ok(fixed.includes("const SECOND = 2; // about SECOND"), output);
+});

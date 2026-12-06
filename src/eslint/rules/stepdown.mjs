@@ -150,7 +150,7 @@ function createItem(sourceCode, statements, index, isTestFile) {
       )
     : [];
   const first = statements[0];
-  const comments = index === 0 ? [] : sourceCode.getCommentsBefore(first);
+  const comments = index === 0 ? [] : sourceCode.getCommentsBefore(first).filter((comment) => isOwnLineComment(sourceCode, comment));
 
   return {
     index,
@@ -161,7 +161,7 @@ function createItem(sourceCode, statements, index, isTestFile) {
     variables,
     names: [...new Set(variables.map((variable) => variable.name))],
     start: comments.length > 0 ? comments[0].range[0] : first.range[0],
-    end: node.range[1],
+    end: statementEnd(sourceCode, node),
     lines: node.loc.end.line - first.loc.start.line + 1,
     isInlineExport: isInlineExport(node),
   };
@@ -225,6 +225,16 @@ function isNamedDeclaration(declaration) {
 
 function isModuleVariable(variable) {
   return variable.scope.type === "module" || variable.scope.type === "global";
+}
+
+function isOwnLineComment(sourceCode, comment) {
+  const lineStart = sourceCode.text.lastIndexOf("\n", comment.range[0] - 1) + 1;
+  return sourceCode.text.slice(lineStart, comment.range[0]).trim() === "";
+}
+
+function statementEnd(sourceCode, statement) {
+  const trailing = sourceCode.getCommentsAfter(statement).filter((comment) => comment.loc.start.line === statement.loc.end.line);
+  return trailing.length > 0 ? trailing.at(-1).range[1] : statement.range[1];
 }
 
 function isInlineExport(statement) {
@@ -1347,18 +1357,20 @@ function rebuild(fixer, program, model, plan) {
 
   const first = model.items[0];
   const firstStart = first.statements[0].range[0];
-  return fixer.replaceTextRange([firstStart, program.body.at(-1).range[1]], parts.join(""));
+  const lastEnd = Math.max(program.body.at(-1).range[1], model.items.at(-1).end);
+  return fixer.replaceTextRange([firstStart, lastEnd], parts.join(""));
 }
 
 function itemText(sourceCode, item, generated, options) {
   const texts = item.statements.map((statement, index) => {
     const start = index === 0 ? item.start : statement.range[0];
+    const end = statementEnd(sourceCode, statement);
     if (!convertsToBottomExport(item, statement, options)) {
-      return sourceCode.text.slice(start, statement.range[1]);
+      return sourceCode.text.slice(start, end);
     }
     const declaration = statement.declaration;
     const comments = sourceCode.text.slice(start, statement.range[0]);
-    return comments + sourceCode.text.slice(declaration.range[0], statement.range[1]);
+    return comments + sourceCode.text.slice(declaration.range[0], end);
   });
   if (convertsToBottomExport(item, item.node, options)) generated.push(bottomExportFor(item));
   return texts.join("\n");
