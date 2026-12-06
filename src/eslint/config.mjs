@@ -12,11 +12,13 @@ function createConfig(options = {}) {
     testUtilsModule: testUtilityModule,
     testFiles = DEFAULT_TEST_FILES,
     stepdown = {},
+    unsafeAny = false,
   } = options;
 
   return [
     typescriptParser(),
     productionTypeAssertions(testFiles),
+    ...unsafeAnyRules(unsafeAny, testFiles),
     environmentOnlyInConfig(configFiles),
     testingLibraryImportsOnlyInWrapper(testUtilityFiles),
     strictEquality(),
@@ -51,6 +53,25 @@ function productionTypeAssertions(testFiles) {
       "@typescript-eslint/no-non-null-assertion": "error",
     },
   };
+}
+
+function unsafeAnyRules(unsafeAny, testFiles) {
+  if (!unsafeAny) return [];
+  return [
+    {
+      name: "lint-standards/unsafe-any",
+      files: TYPESCRIPT_FILES,
+      ignores: [...testFiles, ...(unsafeAny.ignores ?? [])],
+      plugins: { "@typescript-eslint": tseslint.plugin },
+      rules: {
+        "@typescript-eslint/no-unsafe-argument": "error",
+        "@typescript-eslint/no-unsafe-assignment": "error",
+        "@typescript-eslint/no-unsafe-call": "error",
+        "@typescript-eslint/no-unsafe-member-access": "error",
+        "@typescript-eslint/no-unsafe-return": "error",
+      },
+    },
+  ];
 }
 
 function environmentOnlyInConfig(configFiles) {
