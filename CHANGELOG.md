@@ -1,0 +1,67 @@
+# Changelog
+
+Each release says which new errors a consumer will see, what `eslint --fix` handles and which options are new.
+
+## Unreleased
+
+- New errors: none.
+- `--fix`: no change.
+- New options: none.
+
+## v1.5.0 (2026-12-06)
+
+- New errors: none.
+- `--fix`: `stepdown` no longer moves a read above the `let`, `var` or global write it depends on; it reports without fixing instead. Trailing comments stay on their declaration's line.
+- New options: none.
+
+## v1.4.0 (2026-12-06)
+
+- New errors: none unless you opt in.
+- `--fix`: nothing new. The new rules have no fix.
+- New options: `createConfig({ unsafeAny })` turns on the five `@typescript-eslint/no-unsafe-*` rules for production TypeScript.
+
+## v1.3.0 (2026-12-06)
+
+- New errors: none from ESLint or stylelint. The new `knip` and `lint-standards-check-agents` commands report only once you run them.
+- `--fix`: no change.
+- New options: `createKnipConfig` (`@samdevelopment/lint-standards/knip`) and the `lint-standards-check-agents` command. `knip` is installed with the package.
+
+## v1.2.0 (2026-12-04)
+
+- New errors:
+  - `lint-standards/prevent-abbreviations` and `id-length`.
+  - `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString` in test files.
+  - Comments in YAML and TOML files, apart from the ones tools read.
+  - `lint-standards/stepdown`: the export named after the file is now the main subject, so files that put another export first are reported.
+- `--fix`: renames most abbreviations and reorders for the new main subject. `id-length` and the date ban have no fix. The `stepdown` fix is refused more often, when a value may be read while the module loads.
+- New options: none.
+
+## v1.1.0 (2026-11-24)
+
+- New errors: `eqeqeq`. `== null` and `!= null` stay allowed.
+- `--fix`: only where changing the operator cannot change the result, such as comparing two literals of one type. Fix the rest by hand.
+- New options: none.
+
+## v1.0.3 (2026-11-21)
+
+- New errors: `no-restricted-properties` on `Deno.env` outside `configFiles`.
+- `--fix`: no change.
+- New options: none. `@vitest-environment` and `@jest-environment` comments are now allowed, as are `normal`, `italic` and `oblique` for `font-style`.
+
+## v1.0.2 (2026-11-21)
+
+- New errors: none. Version and README install tag only.
+- `--fix`: no change.
+- New options: none.
+
+## v1.0.1 (2026-11-21)
+
+- New errors: none. README rewritten for the public repository.
+- `--fix`: no change.
+- New options: none.
+
+## v1.0.0 (2026-11-21)
+
+- First release: type assertion and non-null bans, `n/no-process-env`, the testing-library import ban and two testing-library rules, `lint-standards/stepdown`, `lint-standards/no-comments` and the stylelint config.
+- `--fix`: reorders for `stepdown` and adds missing `await` to `userEvent` calls.
+- New options: `createConfig` (`configFiles`, `testUtilsFiles`, `testUtilsModule`, `testFiles`, `stepdown`) and `createStylelintConfig` (`allowedFontValues`, `allowedColorValues`, `tokenFunctions`).

@@ -15,7 +15,26 @@ There is no build step. Install it as a git dependency pinned to a tag.
 npm i -D github:SAMDevelopment/lint-standards#v1.5.0
 ```
 
-Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser, toml-eslint-parser and knip are installed with it. Pin a tag rather than a branch; upgrading means changing the tag.
+Requires ESLint 9 or 10 and TypeScript. Stylelint 16 or later is only needed for the stylelint config. typescript-eslint, eslint-plugin-n, eslint-plugin-testing-library, eslint-plugin-unicorn, yaml-eslint-parser, toml-eslint-parser and knip are installed with it. Pin a tag rather than a branch; upgrading means changing the tag. [CHANGELOG.md](CHANGELOG.md) says what each tag adds.
+
+## Updates
+
+Dependabot's `npm` ecosystem proposes tag bumps for this `github:` dependency, so no other tool is needed. Add `.github/dependabot.yml` with this package excluded from the cooldown:
+
+```yaml
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+      exclude:
+        - "@samdevelopment/lint-standards"
+```
+
+The exclusion matters. Dependabot waits three days before proposing a new release by default, and for a git dependency it then picks the highest tag that is old enough, even when that tag is older than the one you pin. Without the exclusion it can propose a downgrade. The other packages keep the three-day wait.
 
 ## ESLint
 
@@ -231,4 +250,4 @@ npm install
 npm test
 ```
 
-Tests use `node:test`, ESLint's `RuleTester` and `stylelint.lint`. To release: test, commit, then `git tag vX.Y.Z && git push --tags`.
+Tests use `node:test`, ESLint's `RuleTester` and `stylelint.lint`. To release: move the `Unreleased` notes in `CHANGELOG.md` under the new version, set that version in `package.json` and in the install tag above, test, commit, then `git tag vX.Y.Z && git push --tags`.
