@@ -1,4 +1,4 @@
-import { isCustomElementDefine } from "./load-time.mjs";
+import { isCustomElementDefine } from "./ast.mjs";
 import { definiteDependencies, describeItem } from "./model.mjs";
 
 function findViolations(model, plan, options) {

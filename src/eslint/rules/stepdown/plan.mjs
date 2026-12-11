@@ -1,10 +1,10 @@
-import { rootCalleeName } from "./load-time.mjs";
+import { rootCalleeName } from "./ast.mjs";
 import { collectDependencies, definiteDependencies } from "./model.mjs";
 
 function planLayout(model, options) {
   const { items, subject } = model;
   const plan = { safe: false, refusal: undefined, order: items, pinned: new Set(), smallType: undefined, tail: [] };
-  if (!subject) return plan;
+  if (!subject) return { ...plan, refusal: "the file has no main subject." };
 
   const anchors = items.filter((item) => item.kind === "anchor" && item !== subject);
   plan.pinned = pinnedAbove(model, [subject, ...anchors]);

@@ -701,6 +701,20 @@ for (const [name, code, reason] of [
   });
 }
 
+for (const [name, filename, code] of [
+  ["a declaration file with an export assignment", "src/config.d.ts", "export = Config;\ninterface Config {\n  name: string;\n}\n"],
+  ["a test file without a describe block", "src/order.test.ts", "export const port = 1;\n"],
+]) {
+  test(`stepdown says why it has no fix for ${name}`, async () => {
+    const result = await lint(filename, code, { fix: true });
+    const messages = result.messages.filter((message) => message.ruleId === "lint-standards/stepdown");
+    assert.notDeepEqual(messages, []);
+    for (const { message } of messages) {
+      assert.ok(message.endsWith(" Not fixed automatically: the file has no main subject."), message);
+    }
+  });
+}
+
 test("a stepdown report that is fixed says nothing about refusing", async () => {
   const result = await lint("src/order.mjs", "const LIMIT = 3;\n\nfunction order() {\n  return LIMIT;\n}\n\nexport { order };\n");
   assert.deepEqual(

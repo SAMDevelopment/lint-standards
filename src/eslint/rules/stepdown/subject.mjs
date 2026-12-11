@@ -1,4 +1,4 @@
-import { rootCalleeName } from "./load-time.mjs";
+import { rootCalleeName } from "./ast.mjs";
 
 function findSubject(model) {
   if (model.isTestFile) {

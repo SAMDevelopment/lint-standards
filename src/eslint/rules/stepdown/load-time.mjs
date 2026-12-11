@@ -1,3 +1,5 @@
+import { isCustomElementDefine, isTypeOnlyReference, rootCalleeName } from "./ast.mjs";
+
 function loadTimeAnalysis(sourceCode, program, isTestFile) {
   const references = sourceCode.scopeManager.scopes.flatMap((scope) => scope.references);
   const identifierReferences = new Map(references.map((reference) => [reference.identifier, reference]));
@@ -136,17 +138,6 @@ const DEFERRED_TEST_ROOTS = new Set([
   "test",
 ]);
 
-function rootCalleeName(node) {
-  let current = node;
-  while (current) {
-    if (current.type === "Identifier") return current.name;
-    if (current.type === "CallExpression") current = current.callee;
-    else if (current.type === "MemberExpression") current = current.object;
-    else return undefined;
-  }
-  return undefined;
-}
-
 function isDeferredReference(reference, deferred) {
   if (isTypeOnlyReference(reference)) return true;
   if (isDeclarationName(reference.identifier)) return true;
@@ -165,16 +156,6 @@ function isDeferredReference(reference, deferred) {
       if (deferred.has(parent)) return true;
     }
     node = parent;
-  }
-  return false;
-}
-
-function isTypeOnlyReference(reference) {
-  if (reference.isTypeReference) return true;
-  let node = reference.identifier;
-  while (node.parent && node.parent.type !== "Program") {
-    if (node.parent.type === "TSTypeQuery" || node.parent.type === "TSTypeAnnotation") return true;
-    node = node.parent;
   }
   return false;
 }
@@ -483,17 +464,6 @@ function addDefiniteConstruction(call, execution) {
   return changed;
 }
 
-function isCustomElementDefine(callee) {
-  return (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "customElements" &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "define"
-  );
-}
-
 function addDefiniteNew(node, execution) {
   let changed = addDefiniteCallables(node.callee, execution);
   for (const callable of resolveCallables(node.callee, execution)) {
@@ -551,4 +521,4 @@ function isPossibleLoadReference(reference, execution) {
   return true;
 }
 
-export { loadTimeAnalysis, isTypeOnlyReference, rootCalleeName, isCustomElementDefine };
+export { loadTimeAnalysis };

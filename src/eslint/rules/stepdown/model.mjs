@@ -1,4 +1,5 @@
-import { isTypeOnlyReference, loadTimeAnalysis, rootCalleeName } from "./load-time.mjs";
+import { isTypeOnlyReference, rootCalleeName } from "./ast.mjs";
+import { loadTimeAnalysis } from "./load-time.mjs";
 import { findSubject } from "./subject.mjs";
 
 function buildModel(sourceCode, program, { isTestFile, filename }) {
