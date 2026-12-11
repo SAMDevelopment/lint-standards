@@ -1,7 +1,7 @@
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import unicornPlugin from "eslint-plugin-unicorn";
 import { noComments } from "./rules/no-comments.mjs";
-import { stepdown } from "./rules/stepdown.mjs";
+import { stepdown } from "./rules/stepdown/index.mjs";
 
 const preventAbbreviations = {
   ...unicornPlugin.rules["prevent-abbreviations"],
