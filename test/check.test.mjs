@@ -12,13 +12,60 @@ test("a project with the full lint script on the latest tag passes", () => {
   assert.equal(run.stderr, "");
 });
 
-test("the lint script may delegate to other scripts and may run the check itself", () => {
+test("the lint script may delegate to other scripts", () => {
   const directory = project({
-    lint: "npm run lint:code && pnpm unused && npx lint-standards-check",
+    lint: "npm run lint:code && pnpm unused && npx lint-standards-check-agents",
     "lint:code": "NODE_OPTIONS=--max-old-space-size=4096 eslint .",
     unused: "knip --no-config-hints",
   });
   assert.deepEqual(errors(directory), []);
+});
+
+for (const command of [
+  "pnpm exec eslint .",
+  "pnpm --silent exec eslint .",
+  "pnpm eslint .",
+  "pnpm dlx eslint@9 .",
+  "yarn eslint .",
+  "yarn run eslint .",
+  "yarn dlx eslint .",
+  "npm exec -- eslint .",
+  "npx --no-install eslint .",
+  "npx -p eslint@9 eslint .",
+  "bunx eslint .",
+  "bun x eslint .",
+  "./node_modules/.bin/eslint .",
+  "npm run --silent code",
+  "run-p code",
+  "run-s --silent cod*",
+  "npm-run-all --parallel 'lint:*'",
+]) {
+  test(`eslint is recognised through: ${command}`, () => {
+    const lint = `${command} && lint-standards-check-agents && knip`;
+    assert.deepEqual(errors(project({ lint, code: "eslint .", "lint:code": "eslint ." })), []);
+  });
+}
+
+test("a runner's own words are not the command it runs", () => {
+  const lint = "pnpm exec echo eslint && npx --package eslint echo && run-p other:* && lint-standards-check-agents && knip";
+  assert.deepEqual(errors(project({ lint, "lint:code": "eslint ." })), ['The "lint" script does not run eslint.']);
+});
+
+test("the full check in the lint script passes with a warning", () => {
+  const run = check(project({ lint: "eslint . && lint-standards-check && knip" }));
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(
+    run.stderr,
+    'lint-standards-check: warning: The "lint" script runs lint-standards-check, so each new release fails it until the tag is bumped. Run lint-standards-check-agents there.\n',
+  );
+});
+
+test("a missing or broken package.json is reported", () => {
+  const directory = project(FULL);
+  writeFileSync(join(directory, "package.json"), "{");
+  assert.deepEqual(errors(directory), ["package.json is missing or is not valid JSON."]);
+  rmSync(join(directory, "package.json"));
+  assert.deepEqual(errors(directory), ["package.json is missing or is not valid JSON."]);
 });
 
 test("each tool the lint script leaves out is reported", () => {
@@ -31,25 +78,25 @@ test("each tool the lint script leaves out is reported", () => {
 });
 
 test("a script that calls itself is read once", () => {
-  assert.deepEqual(errors(project({ lint: "npm run lint && eslint . && knip && lint-standards-check" })), []);
+  assert.deepEqual(errors(project({ lint: "npm run lint && eslint . && knip && lint-standards-check-agents" })), []);
 });
 
 test("a pin behind the latest tag is reported", () => {
   assert.deepEqual(errors(project(FULL, "github:SAMDevelopment/lint-standards#v1.9.0")), [
-    "lint-standards is pinned to v1.9.0, and the latest tag is v1.10.0.",
+    "The lint-standards pin is v1.9.0, and the latest tag is v1.10.0.",
   ]);
 });
 
 test("a dependency that is not pinned to a tag is reported", () => {
   assert.deepEqual(errors(project(FULL, "github:SAMDevelopment/lint-standards")), [
-    'lint-standards is not pinned to a vX.Y.Z tag: "github:SAMDevelopment/lint-standards".',
+    'The lint-standards pin is not a vX.Y.Z tag: "github:SAMDevelopment/lint-standards".',
   ]);
   assert.deepEqual(errors(project(FULL, null)), ["package.json does not depend on @samdevelopment/lint-standards."]);
 });
 
 test("tags that cannot be read fail the check", () => {
   const [error] = errors(project(FULL), join(workspace, "missing"));
-  assert.match(error, /^could not read the tags of https:\/\/github\.com\/SAMDevelopment\/lint-standards\.git: /);
+  assert.match(error, /^Could not read the tags of https:\/\/github\.com\/SAMDevelopment\/lint-standards\.git: /);
 });
 
 test("the agent instruction files are checked too", () => {
