@@ -24,10 +24,10 @@ test("environment is read only in the configured config files", async () => {
 
 test("Deno.env is read only in the configured config files", async () => {
   const code = "export const first = Deno.env.get('A');\nexport const second = Deno.env.toObject();\n";
-  assert.deepEqual(await rules("src/a.ts", code), ["no-restricted-properties", "no-restricted-properties"]);
+  assert.deepEqual(await rules("src/a.ts", code), ["lint-standards/no-restricted-properties", "lint-standards/no-restricted-properties"]);
   assert.deepEqual(await rules("src/config/server.ts", code), []);
-  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n"), ["no-restricted-properties"]);
-  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n", {}), ["no-restricted-properties"]);
+  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n"), ["lint-standards/no-restricted-properties"]);
+  assert.deepEqual(await rules("src/a.test.ts", "const value = Deno.env.get('A');\n", {}), ["lint-standards/no-restricted-properties"]);
 });
 
 test("a config file that is also a test file may read Deno.env", async () => {
@@ -39,13 +39,13 @@ test("a config file that is also a test file still bans computed dates", async (
   const configFiles = { configFiles: ["test/env.test.ts"] };
   assert.deepEqual(
     await rules("test/env.test.ts", "const value = new Date().toLocaleDateString();\n", configFiles),
-    ["no-restricted-properties"],
+    ["lint-standards/no-restricted-properties"],
   );
 });
 
 test("testing library is imported only through the wrapper", async () => {
   const code = "import { render } from '@testing-library/react';\nimport userEvent from '@testing-library/user-event';\nexport { render, userEvent };\n";
-  assert.deepEqual(await rules("src/a.test.tsx", code), ["no-restricted-imports", "no-restricted-imports"]);
+  assert.deepEqual(await rules("src/a.test.tsx", code), ["lint-standards/no-restricted-imports", "lint-standards/no-restricted-imports"]);
   assert.deepEqual(await rules("src/test/test-utils.tsx", code), []);
 });
 
@@ -107,15 +107,15 @@ test("test files compute no date text", async () => {
   const code =
     "const first = new Date().toLocaleDateString();\nconst second = new Date().toLocaleTimeString();\nconst third = new Date().toLocaleString();\n";
   assert.deepEqual(await rules("src/a.test.ts", code), [
-    "no-restricted-properties",
-    "no-restricted-properties",
-    "no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+    "lint-standards/no-restricted-properties",
   ]);
   assert.deepEqual(await rules("src/a.ts", code), []);
   assert.deepEqual(await rules("src/a.test.ts", code, {}), [
-    "no-restricted-properties",
-    "no-restricted-properties",
-    "no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+    "lint-standards/no-restricted-properties",
   ]);
 });
 
@@ -301,9 +301,66 @@ for (const [name, replacement] of [
   });
 }
 
+test("mts and cts test files are test files by default", async () => {
+  for (const filePath of ["src/a.test.mts", "src/a.spec.cts"]) {
+    assert.deepEqual(await rules(filePath, "const first = value as string;\n"), [], filePath);
+    assert.deepEqual(await messageIds(filePath, "describe('x', () => {});\n\nvi.mock('./y');\n"), ["mockPlacement"], filePath);
+  }
+});
+
+test("stepdown takes its test mode from testFiles", async () => {
+  const code = "describe('x', () => {});\n\nvi.mock('./y');\n";
+  const custom = { testFiles: ["tests/**/*.ts"] };
+  assert.deepEqual(await messageIds("tests/a.ts", code, custom), ["mockPlacement"]);
+  assert.deepEqual(await messageIds("src/a.test.ts", code, custom), []);
+});
+
+test("a consumer override of stepdown keeps the test mode", async () => {
+  const after = [{ files: ["**/*.ts"], rules: { "lint-standards/stepdown": ["error", { inlineExports: "allow" }] } }];
+  const result = await lint("tests/a.ts", "describe('x', () => {});\n\nvi.mock('./y');\n", {
+    configOptions: { testFiles: ["tests/**/*.ts"] },
+    after,
+  });
+  assert.deepEqual(result.messages.map((message) => message.messageId), ["mockPlacement"]);
+});
+
+test("inlineExportFiles may export inline", async () => {
+  const code = "export const dynamic = 'force-static';\n";
+  const configOptions = { inlineExportFiles: ["app/**/route.ts"] };
+  assert.deepEqual(await messageIds("app/a/route.ts", code, configOptions), []);
+  assert.deepEqual(await messageIds("app/a/other.ts", code, configOptions), ["inlineExport"]);
+  assert.deepEqual(await messageIds("app/a/route.ts", code, {}), ["inlineExport"]);
+});
+
+test("inlineExportFiles keeps the other stepdown options and the test mode", async () => {
+  const configOptions = { inlineExportFiles: ["**/*.ts"], testFiles: ["tests/**/*.ts"], stepdown: { maxSubjectTypeLines: 1 } };
+  assert.deepEqual(await messageIds("tests/a.ts", "describe('x', () => {});\n\nvi.mock('./y');\n", configOptions), ["mockPlacement"]);
+  const code = "type Props = {\n  id: 1;\n};\n\nexport function load(props: Props) {\n  return props;\n}\n";
+  assert.deepEqual(await messageIds("src/a.ts", code, configOptions), ["typeAbove"]);
+});
+
+test("a consumer restricting its own imports keeps the testing library ban", async () => {
+  const after = [{ files: ["**/*.ts"], rules: { "no-restricted-imports": ["error", "lodash"] } }];
+  const code = "import map from 'lodash';\nimport { render } from '@testing-library/react';\n\nexport { map, render };\n";
+  assert.deepEqual(ids(await lint("src/zz.ts", code, { after })), [
+    "no-restricted-imports",
+    "lint-standards/no-restricted-imports",
+  ]);
+});
+
+test("a consumer restricting its own properties keeps the environment and date bans", async () => {
+  const after = [{ files: ["**/*.ts"], rules: { "no-restricted-properties": ["error", { object: "Math", property: "pow" }] } }];
+  const code = "const first = Math.pow(1, 2);\nconst second = Deno.env.get('A');\nconst third = new Date().toLocaleString();\n";
+  assert.deepEqual(ids(await lint("src/a.test.ts", code, { after })), [
+    "no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+    "lint-standards/no-restricted-properties",
+  ]);
+});
+
 async function rules(filePath, code, configOptions = options, before = []) {
   return ids(await lint(filePath, code, { configOptions, before })).filter(
-    (ruleId) => !ruleId.startsWith("lint-standards/"),
+    (ruleId) => !ruleId.startsWith("lint-standards/") || ruleId.startsWith("lint-standards/no-restricted-"),
   );
 }
 
@@ -315,4 +372,9 @@ const options = {
 
 async function allRules(filePath, code, configOptions = options) {
   return ids(await lint(filePath, code, { configOptions }));
+}
+
+async function messageIds(filePath, code, configOptions = options) {
+  const result = await lint(filePath, code, { configOptions });
+  return result.messages.map((message) => message.messageId);
 }

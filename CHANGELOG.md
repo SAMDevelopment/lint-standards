@@ -4,9 +4,13 @@ Each release says which new errors a consumer will see, what `eslint --fix` hand
 
 ## Unreleased
 
-- New errors: none.
+- New errors:
+  - `.test.mts`, `.test.cts`, `.spec.mts` and `.spec.cts` files are now test files by default, so the test-file rules apply to them.
+  - `createConfig`, `createStylelintConfig` and `createKnipConfig` throw on unknown options and wrong types.
+  - The import and property bans moved to `lint-standards/no-restricted-imports` and `lint-standards/no-restricted-properties`. Rename any `eslint-disable` directive that names the old rules. A later block of yours that sets `no-restricted-imports` or `no-restricted-properties` no longer switches the bans off, so it can surface errors it was hiding.
+  - `knip`: your test files are now entry points, so code that only they use is no longer reported as unused.
 - `--fix`: no change.
-- New options: none.
+- New options: `inlineExportFiles` (`createConfig`) and `testFiles` (`createKnipConfig`). `testFiles` now also sets `stepdown`'s test mode. Every export has TypeScript types. `knip` is a caret range (`^6.48.0`).
 
 ## v1.5.0 (2026-12-06)
 
