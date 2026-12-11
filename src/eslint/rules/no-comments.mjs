@@ -17,12 +17,13 @@ const noComments = {
         const sourceCode = context.sourceCode;
         const comments = sourceCode.getAllComments().filter((comment) => comment.type !== "Shebang");
         const structured = structuredLanguage(context.filename);
-        const header = licenseHeader(sourceCode, comments, structured);
+        const header = licenseHeader(sourceCode, comments);
 
         for (const comment of comments) {
           if (header.has(comment)) continue;
-          if (TOOLING_DIRECTIVE.test(comment.value) || ENVIRONMENT_PRAGMA.test(comment.value)) continue;
+          if (isDirective(comment)) continue;
           if (structured && structuredAllowed(sourceCode, comment, structured)) continue;
+          if (!structured && scriptDirective(sourceCode, comment)) continue;
           context.report({ loc: comment.loc, messageId: "noComment" });
         }
       },
@@ -36,7 +37,7 @@ function structuredLanguage(filename) {
   return undefined;
 }
 
-function licenseHeader(sourceCode, comments, language) {
+function licenseHeader(sourceCode, comments) {
   const firstToken = sourceCode.getFirstToken(sourceCode.ast, { includeComments: false });
   const limit = firstToken ? firstToken.range[0] : Number.POSITIVE_INFINITY;
   const group = [];
@@ -49,9 +50,9 @@ function licenseHeader(sourceCode, comments, language) {
     group.push(comment);
   }
 
-  const text = group.map((comment) => comment.value).join("\n");
-  const allowed = language ? structuredLicense(text) : LICENSE_HEADER.test(text);
-  return new Set(allowed ? group : []);
+  const prose = group.filter((comment) => !isDirective(comment) && !scriptDirective(sourceCode, comment));
+  const text = prose.map((comment) => comment.value).join("\n");
+  return new Set(licenseOnly(text) ? prose : []);
 }
 
 function adjacent(sourceCode, previous, comment) {
@@ -64,14 +65,42 @@ function startsFile(sourceCode, comment) {
   return before.replace(/^#!.*\n/, "").trim() === "";
 }
 
-function structuredLicense(text) {
+function isDirective(comment) {
+  return TOOLING_DIRECTIVE.test(comment.value) || ENVIRONMENT_PRAGMA.test(comment.value);
+}
+
+const TOOLING_DIRECTIVE =
+  /^\s*(eslint-disable(-next-line|-line)?|eslint-enable|@ts-expect-error|@ts-ignore)(\s|$)/;
+
+const ENVIRONMENT_PRAGMA = /^\s*\*?\s*@(vitest|jest)-environment(\s|$)/;
+
+function scriptDirective(sourceCode, comment) {
+  if (SCRIPT_DIRECTIVE.test(comment.value)) return true;
+  if (comment.type === "Block") return BLOCK_DIRECTIVE.test(comment.value);
+  return REFERENCE_DIRECTIVE.test(comment.value) && precedesCode(sourceCode, comment);
+}
+
+const SCRIPT_DIRECTIVE =
+  /^\s*(?:prettier-ignore|(?:v8 ignore (?:next(?: \d+)?|if|else|start|stop|file)|istanbul ignore (?:next|if|else|file))(?: -- @preserve)?)\s*$/;
+
+const BLOCK_DIRECTIVE = /^\s*(?:@vite-ignore|[@#]__PURE__|webpackChunkName:\s*(?:"[^"]*"|'[^']*'))\s*$/;
+
+const REFERENCE_DIRECTIVE =
+  /^\/\s*<reference\s+(?:path|types|lib|no-default-lib)=(?:"[^"]*"|'[^']*')(?:\s+(?:resolution-mode|preserve)=(?:"[^"]*"|'[^']*'))*\s*\/>\s*$/;
+
+function precedesCode(sourceCode, comment) {
+  const firstToken = sourceCode.getFirstToken(sourceCode.ast, { includeComments: false });
+  return !firstToken || comment.range[0] < firstToken.range[0];
+}
+
+function licenseOnly(text) {
   const lines = text.split("\n").map((line) => line.replace(/^\s*\*?\s*/, "").trim());
   return lines.every(
-    (line) => line === "" || STRUCTURED_LICENSE_LINES.some((pattern) => pattern.test(line)),
+    (line) => line === "" || LICENSE_LINES.some((pattern) => pattern.test(line)),
   );
 }
 
-const STRUCTURED_LICENSE_LINES = [
+const LICENSE_LINES = [
   /^spdx-(?:filecopyrighttext|license-identifier)\s*:\s*\S.*$/i,
   /^[Cc]opyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:-\d{4})?)?(?:\s+[A-Z][\w&.,'’-]*)*$/,
   /^[Cc]opyright\s+\d{4}(?:-\d{4})?(?:\s+[A-Z][\w&.,'’-]*)*$/,
@@ -81,13 +110,6 @@ const STRUCTURED_LICENSE_LINES = [
   /^licensed to the apache\b[^\n]*$/i,
   /^all rights reserved\.?$/i,
 ];
-
-const LICENSE_HEADER = /copyright|licen[sc]e|SPDX-License-Identifier/i;
-
-const TOOLING_DIRECTIVE =
-  /^\s*(eslint-disable(-next-line|-line)?|eslint-enable|@ts-expect-error|@ts-ignore)(\s|$)/;
-
-const ENVIRONMENT_PRAGMA = /^\s*\*?\s*@(vitest|jest)-environment(\s|$)/;
 
 function structuredAllowed(sourceCode, comment, language) {
   if (TOOL_COMMENT.test(comment.value)) return true;
