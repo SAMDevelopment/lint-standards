@@ -83,7 +83,7 @@ export default defineConfig([
   globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
   ...createConfig({
     configFiles: ["next.config.ts", "src/lib/server-config.ts"],
-    inlineExportFiles: ["src/app/**/{page,layout,route}.{ts,tsx}"],
+    inlineExportFiles: ["src/app/**/{page,layout,template,default,route,not-found,global-not-found,sitemap,robots,manifest,icon,apple-icon,opengraph-image,twitter-image}.{ts,tsx}"],
   }),
 ]);
 ```
@@ -94,7 +94,7 @@ Add `eslint-config-prettier/flat` last if you use Prettier.
 
 `npx lint-standards-check` runs the agent instruction checks below and also checks that:
 
-- the `lint` script runs `eslint`, `lint-standards-check-agents` (or this command) and `knip`, directly or through other scripts,
+- the `lint` script runs `eslint`, `lint-standards-check-agents` and `knip`, directly, through `npx`, `bunx`, `exec` or `dlx`, or through other scripts (`npm run`, `run-p`, `run-s`). `lint-standards-check` in place of the agents check passes with a warning, because every new release would then fail `lint`,
 - the dependency is pinned to the latest `vX.Y.Z` tag. It lists the tags with `git ls-remote`, so it needs git and network access, and fails when it cannot read them.
 
 It is meant for adopting and upgrading. In the `lint` script, a new release would turn every build red until the tag is bumped.
@@ -121,7 +121,7 @@ Options (all optional):
 | `testUtilsFiles` | Globs of the test-utils wrapper, the only files that may import `@testing-library/react` and `@testing-library/user-event`. |
 | `testUtilsModule` | Import path of the wrapper, so eslint-plugin-testing-library recognises its exports. |
 | `testFiles` | Globs of test files. Default `**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`. It decides everything that differs in tests, `stepdown`'s test mode included. |
-| `inlineExportFiles` | Globs of files that may keep `export` on a declaration, such as Next.js route files: `["src/app/**/{page,layout,route}.{ts,tsx}"]`. The other `stepdown` checks still apply. |
+| `inlineExportFiles` | Globs of files that may keep `export` on a declaration, such as Next.js route files: `["src/app/**/{page,layout,template,default,route,not-found,global-not-found,sitemap,robots,manifest,icon,apple-icon,opengraph-image,twitter-image}.{ts,tsx}"]`. The other `stepdown` checks still apply. |
 | `stepdown` | Options for the [`stepdown`](docs/rules/stepdown.md) rule. |
 | `unsafeAny` | Turn on the five unchecked-`any` rules for production TypeScript. `true`, or `{ ignores: [...] }` to leave out files. Off by default. |
 
