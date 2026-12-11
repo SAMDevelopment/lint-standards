@@ -50,13 +50,84 @@ tester.run("no-comments", noComments, {
     { code: "const a = 1;\n// Copyright 2026 Someone", errors: [noComment] },
     { code: "const a = 1;\n\n// Copyright 2026 Someone\nconst b = 2;", errors: [noComment] },
     { code: "// header\n\nconst a = 1;", errors: [noComment] },
-    { code: "// a note\n// Copyright\n\nconst a = 1;\n// eslint-disable-next-line no-console\nconst b = 2; // why", errors: [noComment] },
+    { code: "// a note\n// Copyright\n\nconst a = 1;\n// eslint-disable-next-line no-console\nconst b = 2; // why", errors: [noComment, noComment, noComment] },
     {
       code: "const a = <div>{/* note */}</div>;",
       languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
       errors: [noComment],
     },
     { code: "type T = {\n  // field note\n  a: string;\n};", errors: [noComment] },
+  ],
+});
+
+tester.run("no-comments: tool directives", noComments, {
+  valid: [
+    "// prettier-ignore\nconst a = [1];",
+    "/* prettier-ignore */\nconst a = [1];",
+    '/// <reference types="vite/client" />\nconst a = 1;',
+    "/// <reference path='./env.d.ts' />\n/// <reference lib=\"dom\" />\nconst a = 1;",
+    '/// <reference types="node" resolution-mode="import" preserve="true" />\nconst a = 1;',
+    "/// <reference no-default-lib=\"true\" />\nconst a = 1;",
+    "/* v8 ignore next */\nconst a = 1;",
+    "/* v8 ignore next 3 */\nconst a = 1;",
+    "/* v8 ignore start */\nconst a = 1;\n/* v8 ignore stop */",
+    "/* v8 ignore else -- @preserve */\nif (a) b();",
+    "/* v8 ignore file */\nconst a = 1;",
+    "/* istanbul ignore next */\nconst a = 1;",
+    "/* istanbul ignore if */\nif (a) b();",
+    "// istanbul ignore file\nconst a = 1;",
+    "const a = import(/* @vite-ignore */ name);",
+    'const a = import(/* webpackChunkName: "chart" */ "./chart");',
+    "const a = /* @__PURE__ */ make();",
+    "const a = /* #__PURE__ */ make();",
+    "/* c8 ignore next */\nconst a = 1;",
+    "/* c8 ignore start */\nconst a = 1;\n/* c8 ignore stop */",
+    'const a = import(/* webpackChunkName: "chart", webpackPrefetch: true */ "./chart");',
+    'const a = import(/* webpackMode: "lazy", webpackInclude: /\\.json$/, webpackExports: ["a", "b"] */ name);',
+  ],
+  invalid: [
+    "// prettier-ignore because it is a table\nconst a = [1];",
+    "// <reference types=\"node\" />\nconst a = 1;",
+    '/* <reference types="node" /> */\nconst a = 1;',
+    '/// <reference types="node" /> for the globals\nconst a = 1;',
+    'const a = 1;\n/// <reference types="node" />',
+    "/* v8 ignore this branch */\nconst a = 1;",
+    "/* v8 ignore */\nconst a = 1;",
+    "/* v8 ignore next -- cannot happen */\nconst a = 1;",
+    "/* istanbul ignore next: flaky */\nconst a = 1;",
+    "const a = import(name); // @vite-ignore",
+    'const a = import("./chart"); // webpackChunkName: "chart"',
+    "const a = import(/* webpackChunkName: chart */ name);",
+    "const a = /* @__PURE__ because */ make();",
+    "/* c8 ignore this branch */\nconst a = 1;",
+    'const a = import(/* webpackChunkName: "chart", loads the chart */ "./chart");',
+    'const a = import(/* webpackColour: "red" */ "./chart");',
+    "// @ts-nocheck\nconst a = 1;",
+  ].map((code) => ({ code, errors: [noComment] })),
+});
+
+tester.run("no-comments: license headers", noComments, {
+  valid: [
+    "// SPDX-FileCopyrightText: 2026 Someone\n// SPDX-License-Identifier: MIT\nconst a = 1;",
+    "// Copyright 2026 Someone\n// @vitest-environment jsdom\nconst a = 1;",
+    "/*\n * Copyright 2026 Someone\n */\n/// <reference types=\"node\" />\nconst a = 1;",
+    "// Copyright 2024 Ada de Boer\nconst a = 1;",
+    "// Copyright (c) 2024 the Foo authors. All rights reserved.\nconst a = 1;",
+    "// Copyright © 2019-2024, 2026 acme\nconst a = 1;",
+    "// Copyright 2024 Acme <dev@example.com>\nconst a = 1;",
+    "// Copyright Acme <dev@example.com>\nconst a = 1;",
+    "/*! @license MIT */\nconst a = 1;",
+    "/*! @preserve Copyright 2024 Acme */\nconst a = 1;",
+    "/**\n * @license\n * Copyright 2024 someone\n * SPDX-License-Identifier: MIT\n */\nconst a = 1;",
+  ],
+  invalid: [
+    { code: "// TODO: check the license before shipping\nconst a = 1;", errors: [noComment] },
+    { code: "// we copyright nothing here, but this explains the next line\nconst a = 1;", errors: [noComment] },
+    { code: "// Copyright 2026 Someone\n// This module parses dates.\nconst a = 1;", errors: [noComment, noComment] },
+    {
+      code: "/*\n * Permission is hereby granted, free of charge, to any person obtaining a copy\n * of this software and associated documentation files, to deal in the Software.\n */\nconst a = 1;",
+      errors: [noComment],
+    },
   ],
 });
 
@@ -167,7 +238,6 @@ for (const code of [
   "# renovate: datasource=docker is broken, fix later\nname: CI\n",
   "# noqa: this, is, prose\nname: CI\n",
   "# -*- mode: fix this later -*-\nname: CI\n",
-  "# Copyright 2026 is the year we fix this\nname: CI\n",
   "# Licensed under protest, fix later\nname: CI\n",
 ]) {
   test(`prose shaped like a directive is reported: ${JSON.stringify(code)}`, async () => {

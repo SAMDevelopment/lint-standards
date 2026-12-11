@@ -10,7 +10,9 @@ Each release says which new errors a consumer will see, what `eslint --fix` hand
   - `createConfig`, `createStylelintConfig` and `createKnipConfig` throw on unknown options and wrong types.
   - The import and property bans moved to `lint-standards/no-restricted-imports` and `lint-standards/no-restricted-properties`. Rename any `eslint-disable` directive that names the old rules. A later block of yours that sets `no-restricted-imports` or `no-restricted-properties` no longer switches the bans off, so it can surface errors it was hiding. That includes `"no-restricted-imports": "off"` used to allow testing-library somewhere: add those files to `testUtilsFiles`, or set `lint-standards/no-restricted-imports` to `"off"` for them.
   - `knip`: your test files are now entry points, so code that only they use is no longer reported as unused.
+  - `lint-standards/no-comments`: a JavaScript or TypeScript file header is a license header only when every line of it is a copyright, SPDX or license line. A header that merely mentions "license", or the full text of a license, is now reported.
 - `--fix`: no change.
+- Newly allowed comments in JavaScript and TypeScript: `prettier-ignore`, `/// <reference ... />`, `v8 ignore`, `c8 ignore`, `istanbul ignore`, `@vite-ignore`, webpack magic comments and `@__PURE__`.
 - New options: `inlineExportFiles` (`createConfig`) and `testFiles` (`createKnipConfig`). `testFiles` now also sets `stepdown`'s test mode. Every export has TypeScript types. `knip` is a caret range (`^6.48.0`).
 
 ## v1.5.0 (2026-12-06)
