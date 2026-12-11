@@ -131,7 +131,7 @@ The fix rewrites the whole file layout in one pass and is skipped when it cannot
 
 #### `lint-standards/no-comments`
 
-Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), tool directives (below), and a license header at the very top of the file. Every line of the header must be a copyright line naming a year or holder, an SPDX line, "All rights reserved", or a line naming a recognised license such as MIT, Apache, BSD or GNU; the full text of a license is not recognised. Directives next to the header do not spoil it. There is no JSDoc exemption. Text after an eslint directive (`-- reason`) is not policed; prose that merely starts like another directive is a comment.
+Bans every comment. Allowed: `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `eslint-enable`, `@ts-expect-error`, `@ts-ignore` comments, test environment pragmas (`// @vitest-environment jsdom`, `@jest-environment`), tool directives (below), and a license header at the very top of the file. Every line of the header must be a copyright line, an SPDX line, "All rights reserved", an `@license` or `@preserve` line, or a line naming a recognised license such as MIT, Apache, BSD or GNU; the full text of a license is not recognised. A copyright line with a year may continue with any text; without a year it names a capitalised holder, optionally with an `<email>`. Directives next to the header do not spoil it. There is no JSDoc exemption. Text after an eslint directive (`-- reason`) is not policed; prose that merely starts like another directive is a comment.
 
 In JavaScript and TypeScript these tool directives are allowed, in the form the tool reads and with nothing added:
 
@@ -139,10 +139,10 @@ In JavaScript and TypeScript these tool directives are allowed, in the form the 
 | --- | --- |
 | Prettier | `// prettier-ignore` or `/* prettier-ignore */` |
 | TypeScript | `/// <reference types="..." />` (also `path`, `lib`, `no-default-lib`), above the code |
-| V8 coverage | `/* v8 ignore next */`, `next 3`, `if`, `else`, `start`, `stop`, `file`, optionally ending `-- @preserve` |
+| V8 and c8 coverage | `/* v8 ignore next */` or `/* c8 ignore next */`, `next 3`, `if`, `else`, `start`, `stop`, `file`, optionally ending `-- @preserve` |
 | Istanbul | `/* istanbul ignore next */`, `if`, `else`, `file`, optionally ending `-- @preserve` |
 | Vite | `/* @vite-ignore */` |
-| webpack | `/* webpackChunkName: "name" */` |
+| webpack | `/* webpackChunkName: "name" */`, and magic comments combined with commas (`webpackPrefetch`, `webpackPreload`, `webpackFetchPriority`, `webpackMode`, `webpackInclude`, `webpackExclude`, `webpackExports`, `webpackIgnore`) |
 | Bundlers | `/* @__PURE__ */` or `/* #__PURE__ */` |
 
 `@ts-nocheck` is reported.

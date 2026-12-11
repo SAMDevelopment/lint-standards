@@ -81,9 +81,15 @@ function scriptDirective(sourceCode, comment) {
 }
 
 const SCRIPT_DIRECTIVE =
-  /^\s*(?:prettier-ignore|(?:v8 ignore (?:next(?: \d+)?|if|else|start|stop|file)|istanbul ignore (?:next|if|else|file))(?: -- @preserve)?)\s*$/;
+  /^\s*(?:prettier-ignore|(?:(?:v8|c8) ignore (?:next(?: \d+)?|if|else|start|stop|file)|istanbul ignore (?:next|if|else|file))(?: -- @preserve)?)\s*$/;
 
-const BLOCK_DIRECTIVE = /^\s*(?:@vite-ignore|[@#]__PURE__|webpackChunkName:\s*(?:"[^"]*"|'[^']*'))\s*$/;
+const WEBPACK_VALUE = String.raw`(?:"[^"]*"|'[^']*'|\[[^\]]*\]|/(?:\\.|[^/\\])+/[a-z]*|true|false|-?\d+)`;
+
+const WEBPACK_KEY = "webpack(?:ChunkName|Prefetch|Preload|FetchPriority|Mode|Include|Exclude|Exports|Ignore)";
+
+const WEBPACK_OPTION = `${WEBPACK_KEY}:\\s*${WEBPACK_VALUE}`;
+
+const BLOCK_DIRECTIVE = new RegExp(`^\\s*(?:@vite-ignore|[@#]__PURE__|${WEBPACK_OPTION}(?:\\s*,\\s*${WEBPACK_OPTION})*)\\s*$`);
 
 const REFERENCE_DIRECTIVE =
   /^\/\s*<reference\s+(?:path|types|lib|no-default-lib)=(?:"[^"]*"|'[^']*')(?:\s+(?:resolution-mode|preserve)=(?:"[^"]*"|'[^']*'))*\s*\/>\s*$/;
@@ -94,7 +100,7 @@ function precedesCode(sourceCode, comment) {
 }
 
 function licenseOnly(text) {
-  const lines = text.split("\n").map((line) => line.replace(/^\s*\*?\s*/, "").trim());
+  const lines = text.split("\n").map((line) => line.replace(/^!?\s*\*?\s*/, "").trim());
   return lines.every(
     (line) => line === "" || LICENSE_LINES.some((pattern) => pattern.test(line)),
   );
@@ -102,9 +108,10 @@ function licenseOnly(text) {
 
 const LICENSE_LINES = [
   /^spdx-(?:filecopyrighttext|license-identifier)\s*:\s*\S.*$/i,
-  /^[Cc]opyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:-\d{4})?)?(?:\s+[A-Z][\w&.,'’-]*)*$/,
-  /^[Cc]opyright\s+\d{4}(?:-\d{4})?(?:\s+[A-Z][\w&.,'’-]*)*$/,
-  /^[Cc]opyright\s+[A-Z][\w&.,'’-]*(?:\s+[A-Z][\w&.,'’-]*)*$/,
+  /^copyright\s+(?:(?:\(c\)|©)\s*)?\d{4}(?:\s*[-,]\s*\d{4})*(?:[\s,.].*)?$/i,
+  /^[Cc]opyright\s+(?:\(c\)|©)(?:\s*[A-Z][\w&.,'’-]*)*(?:\s*<[^\s<>@]+@[^\s<>@]+>)?$/,
+  /^[Cc]opyright\s+[A-Z][\w&.,'’-]*(?:\s+[A-Z][\w&.,'’-]*)*(?:\s*<[^\s<>@]+@[^\s<>@]+>)?$/,
+  /^@(?:license|preserve)\b.*$/,
   /^(?:the\s+)?(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla public|mpl|bsd|isc|unlicense)\b[^\n]*licen[sc]e\b(?:\s*\([^)]*\))?(?:\s*,?\s*(?:(?:version|v)\s*)?\d[\w.]*)?\s*$/i,
   /\blicensed under\b[^\n]*\b(?:mit|apache|gnu|gpl|lgpl|agpl|mozilla|mpl|bsd|isc|unlicense)\b[^\n]*$/i,
   /^licensed to the apache\b[^\n]*$/i,
