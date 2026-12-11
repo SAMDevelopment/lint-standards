@@ -24,6 +24,7 @@
     }
   },
   "bin": {
+    "lint-standards-check": "./src/check/cli.mjs",
     "lint-standards-check-agents": "./src/agents/cli.mjs"
   },
   "files": [

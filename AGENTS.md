@@ -8,3 +8,11 @@ Shared lint package (ESLint plugin and config, stylelint config, knip config and
 - The source follows the standards it enforces: no comments, stepdown order.
 - Release by tagging `vX.Y.Z`. Consumers pin the tag; never move a tag.
 - No secrets in this repo.
+
+## Adding or changing a rule
+
+1. The rule: `src/eslint/rules/`, registered in `src/eslint/plugin.mjs`.
+2. The config block that turns it on: `src/eslint/config.mjs`.
+3. The test: `test/`.
+4. The README rule table row, and `docs/rules/<name>.md` for a rule of this package.
+5. The `Unreleased` entry in `CHANGELOG.md`: new errors, `--fix`, new options.
