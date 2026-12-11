@@ -2,7 +2,7 @@ import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
-import { stepdown } from "../src/eslint/rules/stepdown.mjs";
+import { stepdown } from "../src/eslint/rules/stepdown/index.mjs";
 import { ids, lint, loads } from "./support/lint.mjs";
 
 RuleTester.describe = describe;
@@ -671,4 +671,40 @@ test("stepdown fix keeps a trailing comment with its declaration", async () => {
   const fixed = output.split("\n");
   assert.ok(fixed.includes("const FIRST = 1; // about FIRST"), output);
   assert.ok(fixed.includes("const SECOND = 2; // about SECOND"), output);
+});
+
+for (const [name, code, reason] of [
+  [
+    "a value that may be read at load",
+    "const LIMIT = 3;\n\nfunction order() {\n  return later(() => LIMIT);\n}\n\norder();\n\nexport { order };\n",
+    "`order` may use `LIMIT` while the file loads, and the fix would declare `LIMIT` below it.",
+  ],
+  [
+    "a write to a let",
+    "function unused() {}\n\nlet port = null;\n\nport = 1;\n\nconst shown = port.toFixed();\n\nconsole.log(shown, unused);\n",
+    "the fix would move `shown` above the statement on line 5, and one of them writes `port`, which the other uses.",
+  ],
+  [
+    "a write to a global",
+    "function unused() {}\n\nglobalThis.flag = 1;\n\nconst port = globalThis.flag.toFixed();\n\nconsole.log(port, unused);\n",
+    "the fix would move `port` above the statement on line 3, and one of them writes `globalThis.flag`, which the other uses.",
+  ],
+]) {
+  test(`a refused stepdown fix says why: ${name}`, async () => {
+    const result = await lint("src/order.mjs", code, { fix: true });
+    assert.equal(result.output, undefined);
+    const messages = result.messages.filter((message) => message.ruleId === "lint-standards/stepdown");
+    assert.notDeepEqual(messages, []);
+    for (const { message } of messages) {
+      assert.ok(message.endsWith(` Not fixed automatically: ${reason}`), message);
+    }
+  });
+}
+
+test("a stepdown report that is fixed says nothing about refusing", async () => {
+  const result = await lint("src/order.mjs", "const LIMIT = 3;\n\nfunction order() {\n  return LIMIT;\n}\n\nexport { order };\n");
+  assert.deepEqual(
+    result.messages.map((message) => message.message),
+    ["Declare `LIMIT` below the main subject. A value goes above it only when it is needed at load time."],
+  );
 });
