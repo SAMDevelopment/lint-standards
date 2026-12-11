@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   symlinkSync,
@@ -79,6 +80,22 @@ test("a consumer without its own knip dependency passes when it has no unused co
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(parseReport(run.stdout), []);
 });
+
+for (const [name, schema] of [
+  ["is missing", undefined],
+  ["has another shape", '{"definitions":{}}'],
+]) {
+  test(`unknown keys are accepted when knip's schema ${name}`, () => {
+    const directory = createProjectWithKnipSchema(schema);
+    const code =
+      'import { createKnipConfig } from "@samdevelopment/lint-standards/knip";\n' +
+      "console.log(createKnipConfig({ newerKnipKey: 1 }).newerKnipKey);\n" +
+      "createKnipConfig({ entry: 1 });\n";
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { cwd: directory, encoding: "utf8" });
+    assert.equal(run.stdout, "1\n");
+    assert.match(run.stderr, /option "entry" must be a string or an array of strings/);
+  });
+}
 
 function createConsumerProject({ files, manifest }) {
   const directory = mkdtempSync(join(tmpdir(), "lint-standards-knip-"));
@@ -160,4 +177,17 @@ function reportedNames(issues) {
       .filter(([type]) => type !== "file")
       .flatMap(([, reported]) => reported.map((issue) => issue.name)),
   );
+}
+
+function createProjectWithKnipSchema(schema) {
+  const directory = mkdtempSync(join(tmpdir(), "lint-standards-knip-schema-"));
+  const installed = join(directory, "node_modules", "@samdevelopment", "lint-standards");
+  for (const path of ["src", "package.json"]) cpSync(join(packageRoot, path), join(installed, path), { recursive: true });
+  const files = {
+    "node_modules/knip/package.json": '{"name":"knip","exports":"./dist/index.js"}',
+    "node_modules/knip/dist/index.js": "",
+    ...(schema ? { "node_modules/knip/schema.json": schema } : {}),
+  };
+  writeProjectFiles(directory, files, consumerManifest);
+  return directory;
 }

@@ -5,7 +5,7 @@ import { ANYTHING, STRING, STRING_LIST, isStringList, validateOptions } from "..
 import { DEFAULT_TEST_FILES } from "../test-files.mjs";
 
 function createKnipConfig(options = {}) {
-  validateOptions("createKnipConfig", options, knipOptions());
+  validateOptions("createKnipConfig", options, knipOptions(options));
   const {
     testFiles = DEFAULT_TEST_FILES,
     entry = [],
@@ -24,7 +24,7 @@ function createKnipConfig(options = {}) {
   };
 }
 
-function knipOptions() {
+function knipOptions(options) {
   const merged = {
     testFiles: STRING_LIST,
     entry: PATTERNS,
@@ -32,7 +32,8 @@ function knipOptions() {
     ignoreBinaries: NAMES,
     ignoreDependencies: NAMES,
   };
-  return { ...merged, ...Object.fromEntries(knipKeys().map((key) => [key, ANYTHING])), ...merged };
+  const passedThrough = knipKeys() ?? Object.keys(Object(options));
+  return { ...merged, ...Object.fromEntries(passedThrough.map((key) => [key, ANYTHING])), ...merged };
 }
 
 const PATTERNS = {
@@ -46,10 +47,15 @@ const NAMES = {
 };
 
 function knipKeys() {
-  const knipEntry = createRequire(import.meta.url).resolve("knip");
-  const schema = readJson(join(dirname(knipEntry), "..", "schema.json"));
-  const sections = [schema, ...schema.allOf.map((part) => resolveReference(schema, part))];
-  return sections.flatMap((section) => Object.keys(section.properties ?? {}));
+  try {
+    const knipEntry = createRequire(import.meta.url).resolve("knip");
+    const schema = readJson(join(dirname(knipEntry), "..", "schema.json"));
+    const sections = [schema, ...schema.allOf.map((part) => resolveReference(schema, part))];
+    const keys = sections.flatMap((section) => Object.keys(section.properties ?? {}));
+    return keys.includes("project") ? [...keys, ...KEYS_OUTSIDE_THE_SCHEMA] : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function readJson(path) {
@@ -60,6 +66,8 @@ function resolveReference(schema, part) {
   if (!part.$ref) return part;
   return schema.definitions[part.$ref.replace("#/definitions/", "")];
 }
+
+const KEYS_OUTSIDE_THE_SCHEMA = ["compilers", "asyncCompilers"];
 
 function unique(values) {
   return [...new Set(values)];

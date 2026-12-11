@@ -125,7 +125,7 @@ These short forms stay as written because a framework or package API spells them
 - React order falls out of the above plus one extra: props type, component, helpers, styled components (`styled.x\`\``, `styled(X)\`\``), export.
 - Test files: hoisted `vi.mock`/`vi.hoisted`/`jest.mock` go directly after the imports; helpers and fixtures go below the first `describe`.
 
-Options: `testFilePattern` (regex string), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`). Under `createConfig`, `testFiles` picks the test files and `testFilePattern` is only needed to disagree with it; without the factory it defaults to `\.(test|spec)\.[cm]?[jt]sx?$`.
+Options: `testFilePattern` (regex string), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`). Under `createConfig`, `testFiles` picks the test files and `testFilePattern` is only needed to disagree with it; without the factory it defaults to `\.(test|spec)\.[cm]?[jt]sx?$`. An explicit `testFilePattern` wins over `testFiles`, while `inlineExportFiles` wins over `inlineExports` for the files it names.
 
 The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. That includes writes to a `let` or `var` binding, or to a global value such as `globalThis.flag`: a read never moves above the write it depends on. Comments on their own line move with the declaration below them; a trailing comment stays on its declaration's line. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
 
@@ -188,9 +188,9 @@ The factory adds these defaults, and your values extend them:
 | --- | --- |
 | `entry` | The test files, from `testFiles`: the same default globs as `createConfig`. Pass the same `testFiles` to both if you change it. |
 | `ignoreBinaries` | `knip`, so a `knip` npm script is not reported as an unlisted binary. |
-| `ignoreDependencies` | The packages installed with this one, so importing `typescript-eslint` without listing it is not reported. knip may show a configuration hint for this entry; it does not fail the run. |
+| `ignoreDependencies` | The packages installed with this one, so importing `typescript-eslint` without listing it is not reported. knip may show a configuration hint for this entry; it does not fail the run. List a package you import yourself in your own `package.json` anyway: knip stays quiet about it, and without hoisting (pnpm) the import fails at runtime. |
 
-`ignore` and every other knip field pass through. A key that neither knip nor the factory knows throws.
+`ignore` and every other knip field pass through. A key that neither knip nor the factory knows throws, unless the installed knip's schema cannot be read, in which case unknown keys are accepted.
 
 Name the file `knip.config.js` (knip does not load `.mjs` configs) and run it without adding a dependency:
 

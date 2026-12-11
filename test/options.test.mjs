@@ -67,6 +67,7 @@ test("createKnipConfig rejects keys that neither it nor knip knows", () => {
     /^TypeError: createKnipConfig: unknown option "entries"\. Valid options: testFiles, .*\bentry\b.*\bignoreDependencies\b/,
   );
   assert.doesNotThrow(() => createKnipConfig({ project: ["src/**"], vitest: true, workspaces: {}, rules: {} }));
+  assert.doesNotThrow(() => createKnipConfig({ compilers: { css: (text) => text }, asyncCompilers: {} }));
 });
 
 test("createKnipConfig rejects wrong types for the options it merges", () => {
