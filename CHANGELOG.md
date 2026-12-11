@@ -13,7 +13,7 @@ Each release says which new errors a consumer will see, what `eslint --fix` hand
   - `lint-standards/no-comments`: a JavaScript or TypeScript file header is a license header only when every line of it is a copyright, SPDX or license line. A header that merely mentions "license", or the full text of a license, is now reported.
 - `--fix`: no change.
 - Newly allowed comments in JavaScript and TypeScript: `prettier-ignore`, `/// <reference ... />`, `v8 ignore`, `c8 ignore`, `istanbul ignore`, `@vite-ignore`, webpack magic comments and `@__PURE__`.
-- New options: `inlineExportFiles` (`createConfig`) and `testFiles` (`createKnipConfig`). `testFiles` now also sets `stepdown`'s test mode. Every export has TypeScript types. `knip` is a caret range (`^6.48.0`).
+- New options: `inlineExportFiles` (`createConfig`), the `lint-standards-check` command, and `testFiles` (`createKnipConfig`). `testFiles` now also sets `stepdown`'s test mode. Every export has TypeScript types. `knip` is a caret range (`^6.48.0`).
 
 ## v1.5.0 (2026-12-06)
 
