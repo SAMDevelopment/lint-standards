@@ -57,11 +57,18 @@ Options (all optional):
 | `configFiles` | Globs of the config modules that may read `process.env`. |
 | `testUtilsFiles` | Globs of the test-utils wrapper, the only files that may import `@testing-library/react` and `@testing-library/user-event`. |
 | `testUtilsModule` | Import path of the wrapper, so eslint-plugin-testing-library recognises its exports. |
-| `testFiles` | Globs of test files. Default `**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}`. |
+| `testFiles` | Globs of test files. Default `**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`. It decides everything that differs in tests, `stepdown`'s test mode included. |
+| `inlineExportFiles` | Globs of files that may keep `export` on a declaration, such as Next.js route files: `["src/app/**/{page,layout,route}.{ts,tsx}"]`. The other `stepdown` checks still apply. |
 | `stepdown` | Options for the `stepdown` rule (below). |
 | `unsafeAny` | Turn on the five unchecked-`any` rules for production TypeScript. `true`, or `{ ignores: [...] }` to leave out files. Off by default. |
 
+Unknown keys and wrong types throw, and the message lists the valid options. `createStylelintConfig` and `createKnipConfig` do the same, and each export ships TypeScript types.
+
 The package has no per-file exemption lists; `configFiles` and `testUtilsFiles` name where env access and testing-library imports belong.
+
+### Overriding rules
+
+ESLint does not merge rule options: a later block that sets a rule replaces them all. The import and property bans therefore run under this package's names, `lint-standards/no-restricted-imports` and `lint-standards/no-restricted-properties`, so your own `no-restricted-imports` and `no-restricted-properties` add to them instead of replacing them. Setting a `lint-standards/` rule yourself, or any other rule in the table below such as `eqeqeq` or `id-length`, still replaces what `createConfig` set for the matched files.
 
 The plugin is also the default export for use without the factory (`plugins: { "lint-standards": plugin }`).
 
@@ -74,8 +81,8 @@ Place `createConfig()` after the TypeScript configs it extends. With unscoped ty
 | `@typescript-eslint/consistent-type-assertions` (`assertionStyle: never`) | typescript-eslint | No `as` casts in production code. `as const` is allowed. Tests exempt. |
 | `@typescript-eslint/no-non-null-assertion` | typescript-eslint | No non-null `!` in production code. Tests exempt. |
 | `n/no-process-env` | eslint-plugin-n | `process.env` only in `configFiles`. Also catches assigning to the env in tests. |
-| `no-restricted-properties` | ESLint | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
-| `no-restricted-imports` | ESLint | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
+| `lint-standards/no-restricted-properties` | this package (ESLint's `no-restricted-properties`) | `Deno.env` (`get`, `toObject`, ...) only in `configFiles`. Test files also ban `toLocaleDateString`, `toLocaleTimeString` and `toLocaleString`. |
+| `lint-standards/no-restricted-imports` | this package (ESLint's `no-restricted-imports`) | `@testing-library/react` and `@testing-library/user-event` only in `testUtilsFiles`. |
 | `eqeqeq` (`always`, null ignored) | ESLint | `===` and `!==`, except `== null` / `!= null`. |
 | `lint-standards/prevent-abbreviations` | this package (wraps eslint-plugin-unicorn) | Abbreviations are written in full. `ctx`/`Ctx` and `deps`/`Deps` are allowed; these are the owner's choice, not an API spelling. `i`, `props` and `ref` are allowed, as are the API-spelled short forms below. An allowed form works as a whole name and as a camelCase, PascalCase or snake-case part of a longer name (`Params`, `params`, `buildEnvFiles`, `button_Props`); plurals and other variants the API does not spell are still reported. Another abbreviation in the same name is reported while its fix keeps the allowed part as written (`prevRef` becomes `previousRef`, `prevParams` becomes `previousParams`, `prevDeps` becomes `previousDeps`). Object property names, enum members, parameter properties, file names, and ambient or global declarations are not checked. |
 | `id-length` (`min: 2`) | ESLint | Names of variables, functions, classes and class members have at least two characters. `i`, `_`, `x`, `y` and `T` are allowed. Object property names are exempt. Type names and type parameters are not checked. |
@@ -114,11 +121,11 @@ These short forms stay as written because a framework or package API spells them
 - Helpers (functions, values, types) follow in first-use order, each just below the code that uses it (depth first).
 - A load-time value goes above its first use only where technically required, meaning it is used while the module loads (module-level code, or a `describe` body in a test). Otherwise it goes below, in first-use order. Functions called at load time pull the values they use above too.
 - No big block above the subject, types included. At most one type, at most `maxSubjectTypeLines` lines (default 10), may sit above it, and only if the subject uses it (props or signature).
-- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports and `export namespace` are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; set `inlineExports: "allow"` in such repos.
+- Exports at the bottom: `export { a, b }`, `export default X`, `export type { T }`. Inline `export` on a declaration is reported and auto-converted. Anonymous default exports and `export namespace` are left alone. Next.js route segment config exports (`export const dynamic = ...`) may not accept the list form; list those files in `inlineExportFiles`.
 - React order falls out of the above plus one extra: props type, component, helpers, styled components (`styled.x\`\``, `styled(X)\`\``), export.
 - Test files: hoisted `vi.mock`/`vi.hoisted`/`jest.mock` go directly after the imports; helpers and fixtures go below the first `describe`.
 
-Options: `testFilePattern` (regex string, default `\.(test|spec)\.[cm]?[jt]sx?$`), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`).
+Options: `testFilePattern` (regex string), `maxSubjectTypeLines`, `inlineExports` (`"forbid"` default, or `"allow"`). Under `createConfig`, `testFiles` picks the test files and `testFilePattern` is only needed to disagree with it; without the factory it defaults to `\.(test|spec)\.[cm]?[jt]sx?$`. An explicit `testFilePattern` wins over `testFiles`, while `inlineExportFiles` wins over `inlineExports` for the files it names.
 
 The fix rewrites the whole file layout in one pass and is skipped when it cannot keep load-time dependencies valid. That includes writes to a `let` or `var` binding, or to a global value such as `globalThis.flag`: a read never moves above the write it depends on. Comments on their own line move with the declaration below them; a trailing comment stays on its declaration's line. For safety, a function counts as possibly running while the module loads unless the analysis can show it only runs later: exported functions, describe callbacks, and test callbacks in a file without top-level await are deferred, while anything not understood counts as running at load. A value used by such a function stays above it or the fix is refused. Reporting uses the narrower "definitely runs at load" set (direct calls, immediately called functions, `new`, getters and string conversions read at load), so a helper above the subject is still reported when only a callback that may never run reads it. Run it with a formatter afterwards.
 
@@ -175,7 +182,15 @@ export default createKnipConfig({
 });
 ```
 
-`entry` and `ignore` default to empty arrays; other knip fields pass through. `ignoreBinaries` always contains `knip`, so a `knip` npm script is not reported as an unlisted binary. Pass `ignoreBinaries` to add more patterns.
+The factory adds these defaults, and your values extend them:
+
+| Field | Default |
+| --- | --- |
+| `entry` | The test files, from `testFiles`: the same default globs as `createConfig`. Pass the same `testFiles` to both if you change it. |
+| `ignoreBinaries` | `knip`, so a `knip` npm script is not reported as an unlisted binary. |
+| `ignoreDependencies` | The packages installed with this one, so importing `typescript-eslint` without listing it is not reported. knip may show a configuration hint for this entry; it does not fail the run. List a package you import yourself in your own `package.json` anyway: knip stays quiet about it, and without hoisting (pnpm) the import fails at runtime. |
+
+`ignore` and every other knip field pass through. A key that neither knip nor the factory knows throws, unless the installed knip's schema cannot be read, in which case unknown keys are accepted.
 
 Name the file `knip.config.js` (knip does not load `.mjs` configs) and run it without adding a dependency:
 

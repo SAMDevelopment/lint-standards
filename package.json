@@ -6,10 +6,22 @@
   "type": "module",
   "license": "UNLICENSED",
   "exports": {
-    ".": "./src/eslint/index.mjs",
-    "./eslint": "./src/eslint/index.mjs",
-    "./knip": "./src/knip/index.mjs",
-    "./stylelint": "./src/stylelint/index.mjs"
+    ".": {
+      "types": "./src/eslint/index.d.mts",
+      "default": "./src/eslint/index.mjs"
+    },
+    "./eslint": {
+      "types": "./src/eslint/index.d.mts",
+      "default": "./src/eslint/index.mjs"
+    },
+    "./knip": {
+      "types": "./src/knip/index.d.mts",
+      "default": "./src/knip/index.mjs"
+    },
+    "./stylelint": {
+      "types": "./src/stylelint/index.d.mts",
+      "default": "./src/stylelint/index.mjs"
+    }
   },
   "bin": {
     "lint-standards-check-agents": "./src/agents/cli.mjs"
@@ -27,7 +39,7 @@
     "eslint-plugin-n": "^18.5.0",
     "eslint-plugin-testing-library": "^7.0.0",
     "eslint-plugin-unicorn": "65.0.1",
-    "knip": "6.48.0",
+    "knip": "^6.48.0",
     "toml-eslint-parser": "1.0.3",
     "typescript-eslint": "^8.0.0",
     "yaml-eslint-parser": "2.1.0"

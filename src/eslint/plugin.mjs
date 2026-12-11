@@ -1,3 +1,4 @@
+import { builtinRules } from "eslint/use-at-your-own-risk";
 import unicornPlugin from "eslint-plugin-unicorn";
 import { noComments } from "./rules/no-comments.mjs";
 import { stepdown } from "./rules/stepdown.mjs";
@@ -23,6 +24,8 @@ const plugin = {
   meta: { name: "lint-standards" },
   rules: {
     "no-comments": noComments,
+    "no-restricted-imports": builtinRules.get("no-restricted-imports"),
+    "no-restricted-properties": builtinRules.get("no-restricted-properties"),
     "prevent-abbreviations": preventAbbreviations,
     stepdown,
   },

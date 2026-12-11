@@ -3,14 +3,24 @@ import nodePlugin from "eslint-plugin-n";
 import testingLibrary from "eslint-plugin-testing-library";
 import * as yamlParser from "yaml-eslint-parser";
 import * as tomlParser from "toml-eslint-parser";
+import {
+  NON_EMPTY_STRING_LIST,
+  POSITIVE_INTEGER,
+  STRING,
+  STRING_LIST,
+  validateOptions,
+} from "../options.mjs";
+import { DEFAULT_TEST_FILES } from "../test-files.mjs";
 import { plugin } from "./plugin.mjs";
 
 function createConfig(options = {}) {
+  validateOptions("createConfig", options, OPTIONS);
   const {
     configFiles = [],
     testUtilsFiles: testUtilityFiles = [],
     testUtilsModule: testUtilityModule,
     testFiles = DEFAULT_TEST_FILES,
+    inlineExportFiles = [],
     stepdown = {},
     unsafeAny = false,
   } = options;
@@ -26,11 +36,31 @@ function createConfig(options = {}) {
     ...testDateRestrictions(testFiles, configFiles),
     testingLibraryRules(testFiles, testUtilityModule),
     ownRules(stepdown),
+    ...stepdownTestMode(testFiles),
+    ...inlineExportsAllowed(inlineExportFiles),
     ...configFileComments(),
   ];
 }
 
-const DEFAULT_TEST_FILES = ["**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}"];
+const STEPDOWN_OPTIONS = {
+  testFilePattern: STRING,
+  maxSubjectTypeLines: POSITIVE_INTEGER,
+  inlineExports: { expected: '"forbid" or "allow"', accepts: (value) => value === "forbid" || value === "allow" },
+};
+
+const OPTIONS = {
+  configFiles: STRING_LIST,
+  testUtilsFiles: STRING_LIST,
+  testUtilsModule: STRING,
+  testFiles: NON_EMPTY_STRING_LIST,
+  inlineExportFiles: STRING_LIST,
+  stepdown: { expected: "an object", accepts: () => false, fields: STEPDOWN_OPTIONS },
+  unsafeAny: {
+    expected: "a boolean or { ignores: [...] }",
+    accepts: (value) => typeof value === "boolean",
+    fields: { ignores: STRING_LIST },
+  },
+};
 
 function typescriptParser() {
   return {
@@ -91,10 +121,10 @@ function environmentOnlyInConfig(configFiles) {
     name: "lint-standards/env-only-in-config",
     files: SOURCE_FILES,
     ignores: configFiles,
-    plugins: { n: nodePlugin },
+    plugins: { n: nodePlugin, "lint-standards": plugin },
     rules: {
       "n/no-process-env": "error",
-      "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS],
+      "lint-standards/no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS],
     },
   };
 }
@@ -114,8 +144,9 @@ function testingLibraryImportsOnlyInWrapper(testUtilityFiles) {
     name: "lint-standards/testing-library-wrapper",
     files: SOURCE_FILES,
     ignores: testUtilityFiles,
+    plugins: { "lint-standards": plugin },
     rules: {
-      "no-restricted-imports": [
+      "lint-standards/no-restricted-imports": [
         "error",
         {
           paths: [
@@ -196,16 +227,18 @@ function testDateRestrictions(testFiles, configFiles) {
     {
       name: "lint-standards/test-dates",
       files: testFiles,
+      plugins: { "lint-standards": plugin },
       rules: {
-        "no-restricted-properties": ["error", ...DATE_RESTRICTIONS],
+        "lint-standards/no-restricted-properties": ["error", ...DATE_RESTRICTIONS],
       },
     },
     {
       name: "lint-standards/test-environment",
       files: testFiles,
       ignores: configFiles,
+      plugins: { "lint-standards": plugin },
       rules: {
-        "no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS, ...DATE_RESTRICTIONS],
+        "lint-standards/no-restricted-properties": ["error", ...ENVIRONMENT_RESTRICTIONS, ...DATE_RESTRICTIONS],
       },
     },
   ];
@@ -239,6 +272,32 @@ function ownRules(stepdown) {
       "lint-standards/stepdown": ["error", stepdown],
     },
   };
+}
+
+function stepdownTestMode(testFiles) {
+  return [
+    {
+      name: "lint-standards/stepdown-modules",
+      files: SOURCE_FILES,
+      settings: { "lint-standards": { testFile: false } },
+    },
+    {
+      name: "lint-standards/stepdown-tests",
+      files: testFiles,
+      settings: { "lint-standards": { testFile: true } },
+    },
+  ];
+}
+
+function inlineExportsAllowed(inlineExportFiles) {
+  if (inlineExportFiles.length === 0) return [];
+  return [
+    {
+      name: "lint-standards/stepdown-inline-exports",
+      files: inlineExportFiles,
+      settings: { "lint-standards": { inlineExports: "allow" } },
+    },
+  ];
 }
 
 function configFileComments() {

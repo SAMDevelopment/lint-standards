@@ -1,3 +1,5 @@
+import { NON_EMPTY_STRING_LIST, STRING_LIST, validateOptions } from "../options.mjs";
+
 const SPACING_PROPERTIES = "/^(padding|gap|row-gap|column-gap|grid-gap|grid-row-gap|grid-column-gap)(-|$)/";
 
 const MARGIN_PROPERTIES = "/^margin(-|$)/";
@@ -14,9 +16,16 @@ const DEFAULT_ALLOWED_FONT_VALUES = ["inherit", "initial", "unset", "revert"];
 
 const DEFAULT_ALLOWED_COLOR_VALUES = ["inherit", "initial", "unset", "revert", "transparent", "currentColor"];
 
+const OPTIONS = {
+  allowedFontValues: STRING_LIST,
+  allowedColorValues: STRING_LIST,
+  tokenFunctions: NON_EMPTY_STRING_LIST,
+};
+
 export default createStylelintConfig();
 
 function createStylelintConfig(options = {}) {
+  validateOptions("createStylelintConfig", options, OPTIONS);
   const {
     allowedFontValues = DEFAULT_ALLOWED_FONT_VALUES,
     allowedColorValues = DEFAULT_ALLOWED_COLOR_VALUES,
